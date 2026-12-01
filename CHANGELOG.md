@@ -2,6 +2,12 @@
 
 Each entry: version · date · what changed · tests added · baseline changed (yes/no + values) · manual checks · harness result line.
 
+## v9.21 · 2026-12-01 · The sign-in is always the first page
+- On a copy where nobody can sign in yet, the first page is **first-run setup** (create the administrator: name, optional username, password twice); after that the first page is always the **sign-in screen**, including after a reload or when opening any address directly. Demo copies skip the setup (they have their own sign-ins, or start empty). `createFirstAdmin` works only while no administrator exists.
+- Test hook: `localStorage.setup_skip = "1"` skips the setup prompt (the UI test harness sets it, and `setup_force` turns that off for the setup test). While no administrator exists the app has no access control anyway.
+- Small text (`<small>`) is now at least 12px everywhere (found by the audit on the demo data).
+- **Tests added:** domain (`createFirstAdmin`) and UI (setup, then sign-in on every load). **Baseline changed:** no.
+
 ## v9.20 · 2026-12-01 · Demo mode: temporary storage and sample data
 - **Demo mode** gives a demo or proof of concept its own **temporary storage**: data is kept in the browser tab (`sessionStorage`, prefix `bbdemo_`) and is gone when the tab closes. It can never touch real data (`bb_` keys in `localStorage`); the store refuses to replace or wipe anything that is not demo storage.
 - **Sample data** (`domain/demo.js`): a fictitious "Demo Cold Storage" with 12 customers, 4 products in 3 types, 3 suppliers, 11 purchases and 33 outward entries with their trips (expenses, advances, helpers), about 120 bills with partial payments and wastage, collections, advances, two months of paid salaries, one product low on stock, and entries in every status (approved, pending, mismatch, awaiting returns). It is built with the app's own functions, so every figure reconciles, and it is the same every time (dates relative to today).
