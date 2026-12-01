@@ -1,0 +1,16 @@
+{
+  "name": "Billing Platform",
+  "short_name": "Billing",
+  "start_url": "./#/dashboard",
+  "display": "standalone",
+  "background_color": "#171b22",
+  "theme_color": "#171b22",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
