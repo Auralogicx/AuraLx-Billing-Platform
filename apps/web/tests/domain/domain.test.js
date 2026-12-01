@@ -589,3 +589,28 @@ test('auth: sign-in checks, the same message for unknown name and wrong password
   assert.equal((await go('owner', 'owner-secret', t0 + 9 * dm.LOCK_MS)).error, bad.error); assert.ok((await go('owner', 'brand-new-1', t0 + 9 * dm.LOCK_MS)).user);
   assert.ok(dm.loginRequired(D), 'a System Admin with a hashed password turns the login on');
 });
+
+test('demo data: complete, consistent, repeatable, with a login for every role', async () => {
+  const now = new Date(2026, 11, 1), D = dm.demoData(now);
+  assert.ok(D.bills.length > 80 && D.cust.length >= 10 && D.inw.length >= 10 && D.out.length > 25 && D.trip.length > 30, 'a full data set');
+  assert.deepEqual(D.emp.map(e => e.role).slice(0, 6), ['System Admin', 'Proprietary', 'Accountant', 'Sales Representative', 'Driver', 'Labour/Helper'], 'one person for each role');
+  assert.ok(D.bills.every(b => b.out && D.out.some(o => o.id == b.out)), 'every bill belongs to an outward entry');
+  assert.ok(D.prod.every(p => dm.stk(D, p.id) >= 0), 'stock never negative'); assert.ok(D.prod.some(p => dm.productStatus(p, dm.stk(D, p.id)) == 'low'), 'one product is low on stock, to show the alert');
+  const st = new Set(D.out.map(o => dm.statusKey(o, dm.recon(D, o)))); for (const k of ['approved', 'mismatch', 'pending', 'awaiting']) assert.ok(st.has(k), 'outward status ' + k);
+  assert.ok(D.eadv.some(a => a.kind == 'recovery') && D.eadv.some(a => !a.kind), 'advances and paid salaries'); assert.ok(dm.outstanding(D).length > 0 && dm.totalPayable(D) > 0, 'receivables and payables');
+  const snap = dm.demoSnapshot(now), again = dm.demoSnapshot(now); const sig = x => JSON.stringify([x.cust.map(c => c.name + c.mob + c.due), Object.keys(x).filter(k => k.startsWith('bills-')).flatMap(k => x[k].map(b => [b.no, b.date, b.billed, b.paid]))]); assert.equal(sig(snap), sig(again), 'the same names, dates and amounts every time');
+  assert.ok(Object.keys(snap).some(k => k.startsWith('bills-')) && snap.cfg.co.name == 'Demo Cold Storage' && !JSON.stringify(snap).includes('Sri Ganesh'), 'fictitious company, partitioned bills');
+  const L = fresh(); dm.applySnapshot(L, snap); assert.ok(dm.loginRequired(L), 'the demo System Admin turns the login on');
+  for (const u of dm.DEMO_USERS) { const r = await dm.login(L, u.user, dm.DEMO_PASSWORD, { locks: dm.memoryLocks() }); assert.equal(r.user && r.user.role, u.role, u.role + ' can sign in'); }
+});
+
+test('first-run setup: the first administrator turns the sign-in on, and only once', async () => {
+  const D = fresh(); assert.ok(!dm.loginRequired(D));
+  assert.match((await dm.createFirstAdmin(D, { name: ' ', password: 'secret1' })).error, /your name/);
+  assert.match((await dm.createFirstAdmin(D, { name: 'Asha', password: 'abc' })).error, /at least 6/); assert.match((await dm.createFirstAdmin(D, { name: 'Asha', username: 'asha', password: 'asha' })).error, /at least 6/);
+  assert.match((await dm.createFirstAdmin(D, { name: 'Asha', username: 'a', password: 'secret1' })).error, /3 to 30/); assert.equal(D.emp.length, 0, 'nothing is created when a check fails');
+  const r = await dm.createFirstAdmin(D, { name: 'Asha Rao', username: 'asha', password: 'secret1' }); assert.ok(r.ok); assert.equal(r.user.role, 'System Admin'); assert.equal(r.user.user, 'asha');
+  assert.ok(r.user.pwh && !JSON.stringify(r.user).includes('secret1') && dm.loginRequired(D), 'a hashed password, and the sign-in is now on');
+  assert.match((await dm.createFirstAdmin(D, { name: 'Other', password: 'secret2' })).error, /already exists/);
+  assert.ok((await dm.login(D, 'ASHA', 'secret1', { locks: dm.memoryLocks() })).user, 'the new administrator can sign in');
+});

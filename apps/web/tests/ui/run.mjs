@@ -459,6 +459,50 @@ T('passwords: admin sets a temporary password, the person must choose their own;
   await p.locator('#login-password').fill('third-pass-9'); await p.getByRole('button', { name: 'Sign in' }).click(); await p.locator('.ds-sidebar').waitFor();
 });
 
+T('demo mode: temporary sample data kept apart from real data; demo logins; start empty; load sample; back to real', async p => {
+  await p.goto(p.base + '#/dashboard'); await p.locator('.ds-topbar').waitFor();
+  const real = await p.evaluate(() => { localStorage.bb_marker_cust = JSON.stringify('keep'); return Object.keys(localStorage).filter(k => k.startsWith('bb_')).sort().join(); });
+  await p.getByRole('button', { name: 'Settings' }).first().click().catch(() => {}); await p.goto(p.base + '#/settings');
+  await p.getByRole('button', { name: 'Switch to demo mode' }).click(); await p.locator('.demo-bar').waitFor();
+  assert((await p.locator('.demo-bar').innerText()).includes('temporary'), 'the bar says the data is temporary');
+  await p.locator('#login-password').waitFor();
+  assert(await p.locator('.login-demo__list button').count() == 6, 'a demo login for each role');
+  await p.getByRole('button', { name: 'Proprietary', exact: true }).click(); await p.locator('.ds-sidebar').waitFor();
+  const n = await D(p, () => window.__billing.store.D.bills.length); assert(n > 80, 'sample data is loaded: ' + n + ' bills');
+  const where = await p.evaluate(() => ({ session: Object.keys(sessionStorage).filter(k => k.startsWith('bbdemo_')).length, leaked: Object.keys(localStorage).filter(k => k.startsWith('bbdemo_')).length }));
+  assert(where.session > 5 && where.leaked == 0, 'demo data is in the tab only: ' + JSON.stringify(where));
+  assert((await p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('bb_')).sort().join())) == real, 'real data keys are untouched');
+  await p.getByRole('button', { name: 'Log out' }).click(); await p.getByRole('button', { name: 'Driver', exact: true }).click(); await p.getByText('Advance taken this month', { exact: true }).waitFor();
+  await p.getByRole('button', { name: 'Log out' }).click(); await p.locator('#login-password').waitFor();
+  await p.getByRole('button', { name: 'System Admin', exact: true }).click(); await p.locator('.ds-sidebar').waitFor();
+  await p.getByRole('button', { name: 'Start empty' }).click(); assert(await D(p, () => window.__billing.store.D.bills.length) > 0, 'one click only asks');
+  await p.getByRole('button', { name: 'Click again to clear everything' }).click(); await toast(p, 'Demo data cleared');
+  assert((await D(p, () => window.__billing.store.D.bills.length)) == 0 && await p.locator('#login-password').count() == 0, 'empty, and no login without a System Admin');
+  await p.reload(); await p.locator('.demo-bar').waitFor(); assert((await D(p, () => window.__billing.store.D.bills.length)) == 0, 'the empty choice lasts for the tab');
+  await p.getByRole('button', { name: 'Load sample data' }).click(); await p.getByRole('button', { name: 'Click again to replace everything' }).click(); await toast(p, 'Sample data loaded');
+  assert((await D(p, () => window.__billing.store.D.bills.length)) > 80, 'sample data again');
+  await p.getByRole('button', { name: 'Use real data' }).click(); await p.locator('.ds-topbar').waitFor();
+  assert(await p.locator('.demo-bar').count() == 0, 'back to real data: no demo bar');
+  assert((await p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('bb_')).sort().join())) == real, 'real data is exactly as it was');
+});
+
+T('first run: the first page is the administrator setup, then always the sign-in screen', async p => {
+  await p.evaluate(() => { localStorage.setItem('setup_force', '1'); localStorage.removeItem('setup_skip'); });
+  await p.reload(); await p.getByRole('heading', { name: /^Welcome to/ }).waitFor();
+  assert(await p.locator('.ds-sidebar').count() == 0 && await p.locator('#setup-password').count() == 1, 'nothing else is reachable on a new copy');
+  await p.goto(p.base + '#/stock'); assert(await p.locator('.ds-sidebar').count() == 0 && await p.locator('#setup-name').count() == 1, 'even by address');
+  const create = async (n, u, a, b) => { await p.locator('#setup-name').fill(n); await p.locator('#setup-username').fill(u); await p.locator('#setup-password').fill(a); await p.locator('#setup-again').fill(b); await p.getByRole('button', { name: 'Create account and continue' }).click(); };
+  await create('Asha Rao', 'asha', 'abc', 'abc'); await p.getByRole('alert').filter({ hasText: 'at least 6' }).waitFor();
+  await create('Asha Rao', 'asha', 'secret1', 'secret2'); await p.getByRole('alert').filter({ hasText: 'not the same' }).waitFor();
+  await create('Asha Rao', 'asha', 'secret1', 'secret1'); await p.locator('.ds-sidebar').waitFor();
+  assert(await D(p, () => window.__billing.store.D.emp.map(e => e.role + ':' + e.user).join()) == 'System Admin:asha', 'the administrator exists');
+  assert(await p.getByRole('button', { name: 'Log out' }).count() == 1, 'already signed in');
+  await p.getByRole('button', { name: 'Log out' }).click(); await p.locator('#login-password').waitFor();
+  assert(await p.locator('#setup-name').count() == 0 && await p.locator('.ds-sidebar').count() == 0, 'from now on the first page is the sign-in screen');
+  await p.reload(); await p.locator('#login-password').waitFor(); assert(await p.locator('.ds-sidebar').count() == 0, 'also after a reload');
+  await p.locator('#login-username').fill('asha'); await p.locator('#login-password').fill('secret1'); await p.getByRole('button', { name: 'Sign in' }).click(); await p.locator('.ds-sidebar').waitFor();
+});
+
 T('security: customer names are escaped', async p => {
   await nav(p, 'cust');
   await p.locator('#new-customer').fill('<img src=x onerror="window.__x=1">'); await p.getByRole('button', { name: '+ Add customer' }).click();
@@ -848,7 +892,8 @@ const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
 let pass = 0, fail = 0;
 for (const t of tests.filter(x => !ONLY.length || ONLY.some(o => x.name.includes(o)))) {
-  const ctx = await browser.newContext(), p = await ctx.newPage(), errors = [];
+  const ctx = await browser.newContext(); await ctx.addInitScript(() => { try { if (!localStorage.getItem('setup_force')) localStorage.setItem('setup_skip', '1'); } catch { /* blocked */ } });
+  const p = await ctx.newPage(), errors = [];
   p.base = base;
   p.on('pageerror', e => errors.push('pageerror: ' + e.message));
   p.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });

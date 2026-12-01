@@ -14,3 +14,4 @@ export * from './inventory.js';
 export * from './formulas.js';
 export * from './forms.js';
 export * from './auth.js';
+export * from './demo.js';

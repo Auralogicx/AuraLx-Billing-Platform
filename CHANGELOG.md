@@ -2,6 +2,14 @@
 
 Each entry: version · date · what changed · tests added · baseline changed (yes/no + values) · manual checks · harness result line.
 
+## v9.20 · 2026-12-01 · Demo mode: temporary storage and sample data
+- **Demo mode** gives a demo or proof of concept its own **temporary storage**: data is kept in the browser tab (`sessionStorage`, prefix `bbdemo_`) and is gone when the tab closes. It can never touch real data (`bb_` keys in `localStorage`); the store refuses to replace or wipe anything that is not demo storage.
+- **Sample data** (`domain/demo.js`): a fictitious "Demo Cold Storage" with 12 customers, 4 products in 3 types, 3 suppliers, 11 purchases and 33 outward entries with their trips (expenses, advances, helpers), about 120 bills with partial payments and wastage, collections, advances, two months of paid salaries, one product low on stock, and entries in every status (approved, pending, mismatch, awaiting returns). It is built with the app's own functions, so every figure reconciles, and it is the same every time (dates relative to today).
+- **One login for every role** (Admin, Owner, Accountant, Sales, Driver, Helper; password `demo1234`) with one-click "Demo logins" buttons on the sign-in screen, so each role's screens and own-data limits can be shown.
+- **Demo bar** at the top: says the data is temporary, **Load sample data** (replace everything), **Start empty**, **Save a copy** (backup file), **Use real data**. Each destructive action needs a second click.
+- **Turning it on:** Settings → Demo mode (switches this browser to demo storage; real data is untouched), or build with `VITE_DEMO=1`, which makes demo mode permanent (no way back to real data). The GitHub Pages workflow now builds this way, so the public site is always a demo with no real data. In demo mode the first visit in each tab loads the sample data.
+- **Tests added:** domain (complete, consistent, repeatable, a login for every role) and UI (the whole flow, including that real data keys are untouched); the audit covers the demo bar and the demo sign-in. **Baseline changed:** no.
+
 ## v9.19 · 2026-12-01 · Sign-in with username and password
 - **New sign-in screen:** username and password (replaces choosing a name and typing a PIN). Show / hide password, Caps Lock warning, the last username remembered, focus in the right field, a clear error under the form (read out by screen readers), "Signing in…" while it checks, and a "Forgot your password?" note (the System Admin sets a new one). The username is not case-sensitive; the same message is shown for an unknown name and a wrong password.
 - **Passwords are never stored.** Each person has a random salt and a PBKDF2-SHA-256 hash (120,000 rounds). Older data with a plain PIN still signs in, and the PIN is replaced by a hash at the first successful sign-in.

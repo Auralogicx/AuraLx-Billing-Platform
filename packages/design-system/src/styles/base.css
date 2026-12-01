@@ -24,6 +24,7 @@ pre {
   border-radius: var(--radius-sm); padding: var(--space-3); margin: 0; white-space: pre-wrap;
 }
 img { max-width: 100%; }
+small { font-size: var(--font-size-xs); }   /* the browser default (83%) falls below 12px inside small text */
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

@@ -4,7 +4,7 @@
  * pages call store.commit(keys) afterwards.
  */
 import { createContext, useContext, useSyncExternalStore } from 'react';
-import { initialData, emptyData, applySnapshot, valueFor } from '../domain/index.js';
+import { initialData, emptyData, applySnapshot, valueFor, allKeys } from '../domain/index.js';
 
 export function createStore(adapter) {
   const D = emptyData();
@@ -43,6 +43,22 @@ export function createStore(adapter) {
         if (migrated) await persist(['cfg']);
       }
       notify();
+    },
+
+    /** Demo mode only: replace everything with a sample snapshot. Refuses to touch real storage. */
+    async loadDemo(snapshot) {
+      if (!adapter.demo) throw new Error('Only demo data can be replaced');
+      await adapter.clear(); lastJson = {};
+      Object.assign(D, emptyData()); applySnapshot(D, snapshot);
+      await persist(allKeys(D)); notify();
+    },
+
+    /** Demo mode only: wipe the demo data and start with the empty first-run data. */
+    async emptyDemo() {
+      if (!adapter.demo) throw new Error('Only demo data can be cleared');
+      await adapter.clear(); lastJson = {};
+      Object.assign(D, emptyData(), initialData());
+      await persist(['cfg', 'prod', 'cust']); notify();
     },
 
     /** Re-render now and save the given storage keys. */

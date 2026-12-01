@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Card, Field, Input, Button } from '@auralx/design-system';
 import { useStore } from '../data/store.js';
-import { login } from '../domain/index.js';
+import { login, DEMO_USERS, DEMO_PASSWORD } from '../domain/index.js';
 
 const LOCKS = 'login_locks', LAST = 'login_last';
 const read = () => { try { return JSON.parse(localStorage.getItem(LOCKS) || '{}'); } catch { return {}; } };
@@ -23,7 +23,7 @@ export function PasswordInput({ id, label, value, onChange, autoComplete = 'curr
 }
 
 export function Login({ onSignIn }) {
-  const { D, commit } = useStore();
+  const { D, store, commit } = useStore();
   const [user, setUser] = useState(lastUser);
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
@@ -32,17 +32,18 @@ export function Login({ onSignIn }) {
   const userRef = useRef(), pwRef = useRef();
   useEffect(() => { (user ? pwRef : userRef).current?.focus(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const submit = async e => {
-    e.preventDefault();
+  const submit = async (e, as) => {
+    e && e.preventDefault();
     if (busy) return;
+    const [u, p] = as || [user, pw];
     setBusy(true); setErr('');
-    const r = await login(D, user, pw, { locks });
+    const r = await login(D, u, p, { locks });
     setBusy(false);
     if (r.error) {
       setErr(r.error + (r.triesLeft && r.triesLeft <= 3 ? ` ${r.triesLeft} ${r.triesLeft == 1 ? 'try' : 'tries'} left.` : ''));
       setPw(''); pwRef.current?.focus(); return;
     }
-    try { localStorage.setItem(LAST, user.trim()); } catch { /* storage blocked */ }
+    try { localStorage.setItem(LAST, u.trim()); } catch { /* storage blocked */ }
     if (r.upgraded) commit(['emp']);
     onSignIn(r.user);
   };
@@ -61,6 +62,10 @@ export function Login({ onSignIn }) {
           <Button type="submit" variant="primary" block disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
         </div>
       </form>
+      {store.adapter.demo && <div className="login-demo">
+        <p className="app-hint"><b>Demo logins</b> (password <code>{DEMO_PASSWORD}</code>). Choose a role to see what that person sees:</p>
+        <div className="login-demo__list">{DEMO_USERS.map(u => <Button key={u.user} size="sm" disabled={busy} onClick={() => submit(null, [u.user, DEMO_PASSWORD])}>{u.role}</Button>)}</div>
+      </div>}
       <details className="login-help"><summary>Forgot your password?</summary><p className="app-hint">Ask your System Admin to set a new password for you (Users &amp; Access). You will be asked to choose your own the next time you sign in.</p></details>
     </Card>
   );

@@ -19,6 +19,8 @@ import { DesignSystem } from '../pages/DesignSystem.jsx';
 import { MyPay } from '../pages/MyPay.jsx';
 import { UsersAccess } from '../pages/UsersAccess.jsx';
 import { ChangePassword } from '../components/ChangePassword.jsx';
+import { DemoBar } from '../components/DemoBar.jsx';
+import { Setup } from '../pages/Setup.jsx';
 
 const PAGES = { dash: Dashboard, bill: NewBill, bills: Bills, cust: Customers, stock: Stock, reg: OutwardRegister, rs: SalesTransport, emp: Employees, set: Settings, rep: Reports, ds: DesignSystem, me: MyPay, access: UsersAccess };
 
@@ -85,7 +87,10 @@ export function App() {
     return () => { clearInterval(id); removeEventListener('focus', tick); document.removeEventListener('visibilitychange', tick); };
   }, [store, route.view]);
 
-  const locked = loginRequired(D) && !U;
+  /* The first page is always the sign-in. On a copy where nobody can sign in yet it is the first-run setup. Demo copies and the test harness skip the setup. */
+  const setupSkipped = store.adapter.demo || (() => { try { return localStorage.getItem('setup_skip') === '1'; } catch { return false; } })();
+  const setup = !loginRequired(D) && !setupSkipped && !U;
+  const locked = (loginRequired(D) && !U) || setup;
   const forced = loginRequired(D) && !!U && !!U.mustChange;   // a temporary password must be replaced first
   const full = hasFullAccess(D, U);
   const menu = allowedViews(D, U);
@@ -104,7 +109,7 @@ export function App() {
   const navCurrent = view == 'rep' ? 'dash' : (view == 'reg' || view == 'rs') && menu.includes('stock') ? 'stock' : view;
   const Page = PAGES[view] || Dashboard;
   const title = view == 'rep' ? reportTitle(route.sub) : view == 'ds' ? 'Theme Studio' : L(view);
-  const docTitle = (locked ? 'Sign in' : forced ? 'New password' : title) + ' · ' + co.name;
+  const docTitle = (setup ? 'Set up' : locked ? 'Sign in' : forced ? 'New password' : title) + ' · ' + co.name;
   const sub = view == 'rep' ? (route.sub == 'out' ? 'Customers who still owe money' : VIEWS.rep.sub) : VIEWS[view].sub;
 
   // Each screen gets its own page title (also what a screen reader announces on navigation).
@@ -114,6 +119,7 @@ export function App() {
     <AppContext.Provider value={ctx}>
       <button type="button" className="ds-skip np" onClick={() => document.getElementById('main')?.focus()}>Skip to main content</button>
       <div className="ds-sr" role="status" aria-live="polite">{locked ? '' : title}</div>
+      <DemoBar />
       <Topbar logo={logo} name={co.name} subtitle={co.sub || 'Billing & stock management'}>
         {!locked && menu.includes('bill') && view != 'bill' &&
           <Button variant="primary" icon="plus" className="ds-hide-sm" onClick={() => go('bill')}>{L('bill')}</Button>}
@@ -124,7 +130,7 @@ export function App() {
           <Button icon="logout" label={L('logout')} onClick={signOut} />
         </>}
       </Topbar>
-      {locked || forced ? <main className="app-main app-main--center" id="main" tabIndex={-1}>{locked ? <Login onSignIn={signIn} /> : <ChangePassword forced />}</main> : (
+      {locked || forced ? <main className="app-main app-main--center" id="main" tabIndex={-1}>{setup ? <Setup onSignIn={signIn} /> : locked ? <Login onSignIn={signIn} /> : <ChangePassword forced />}</main> : (
         <div className="app-shell">
           <Sidebar groups={groups} current={navCurrent} onNavigate={k => go(k)}
             footer={<>Data saved {store.adapter.live ? 'to the server' : 'in this browser'}</>} />

@@ -7,7 +7,8 @@
  * server-side checks the .NET service will add (see docs/api-contract.md).
  */
 import { nk, ld } from './format.js';
-import { hasCredential } from './access.js';
+import { hasCredential, loginRequired } from './access.js';
+import { addEmployee } from './payroll.js';
 
 export const MIN_PASSWORD = 6;
 export const MAX_TRIES = 5;
@@ -118,3 +119,20 @@ export async function changeOwnPassword(D, empId, current, next) {
   return setPassword(D, empId, next, { temp: false });
 }
 
+/**
+ * First-run setup: create the System Admin. Only allowed while nobody can sign in yet, so it cannot be used to add a second
+ * administrator later (those are made in Users & Access). Turns the sign-in on. Async because it hashes.
+ */
+export async function createFirstAdmin(D, { name, username, password }) {
+  if (loginRequired(D)) return { error: 'An administrator already exists. Sign in instead' };
+  const n = String(name ?? '').trim();
+  if (!n) return { error: 'Enter your name' };
+  const u = String(username ?? '').trim() || n, bad = usernameProblem(D, u) || passwordProblem(password, u);
+  if (bad) return { error: bad };
+  const r = addEmployee(D, { name: n, role: 'System Admin' });
+  if (r.error) return r;
+  const e = D.emp.find(x => x.id == r.id);
+  if (u != n) e.user = u;
+  const p = await setPassword(D, e.id, password);
+  return p.error ? p : { ok: true, keys: ['emp'], user: e, message: 'Administrator account created' };
+}

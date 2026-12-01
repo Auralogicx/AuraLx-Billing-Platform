@@ -7,6 +7,7 @@ import { CORE, LD, LG, chartCfg, routeColor, exportBackup, importBackup, uid } f
 import { download } from '../components/common.jsx';
 import { SettingsFormulas } from './SettingsFormulas.jsx';
 import { SettingsForms } from './SettingsForms.jsx';
+import { demoForced, setDemoMode } from '../data/adapters.js';
 
 function Company() {
   const { D, commit, store } = useStore();
@@ -103,6 +104,17 @@ function Labels() {
   );
 }
 
+function DemoMode() {
+  const { store } = useStore();
+  const on = store.adapter.demo, forced = demoForced();
+  return (
+    <Card title="Demo mode" subtitle={on ? 'This copy is running on temporary sample data, kept in this browser tab only.' : 'Try the app with sample data, kept apart from your real data and gone when the tab closes. Your real data is not touched.'}>
+      {forced ? <p className="app-hint">This is a demo site: demo mode cannot be switched off here.</p>
+        : <Button onClick={() => { setDemoMode(!on); location.reload(); }}>{on ? 'Go back to real data' : 'Switch to demo mode'}</Button>}
+    </Card>
+  );
+}
+
 function Backup() {
   const { D, commit } = useStore();
   const { L, run } = useApp();
@@ -165,7 +177,7 @@ export function Settings() {
       <Tabs label="Settings sections" idPrefix="settings" items={TABS} value={tab} onChange={v => go('set', v == 'general' ? '' : v)} />
       <TabPanel idPrefix="settings" value={tab} active className="app-section">
         {tab == 'formulas' ? <SettingsFormulas /> : tab == 'forms' ? <SettingsForms bill={<><LayoutEditor part="hdr" /><LayoutEditor part="cols" /><LayoutEditor part="foot" /></>} /> : <>
-          <Company /><Routes /><Chart /><Labels /><Backup />
+          <Company /><Routes /><Chart /><Labels /><Backup /><DemoMode />
           <LayoutEditor part="hdr" /><LayoutEditor part="cols" /><LayoutEditor part="foot" />
           <p className="app-hint">Formulas for the bill columns and totals can also be changed in the <b>Formulas</b> tab, together with every other calculation in the app.</p>
           <Card title="Theme Studio" subtitle="Change colours, shades, tokens and component styles. Changes apply to the whole app instantly.">

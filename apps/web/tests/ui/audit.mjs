@@ -25,7 +25,7 @@ const VIEWPORTS = (QUICK
   ? [{ name: '375 phone', w: 375, h: 812, touch: true }, { name: '375 narrow window', w: 375, h: 812, touch: false }, { name: '1440 desktop', w: 1440, h: 900, touch: false }]
   : [{ name: '320 small phone', w: 320, h: 640, touch: true }, { name: '375 phone', w: 375, h: 812, touch: true }, { name: '375 narrow window', w: 375, h: 812, touch: false }, { name: '768 tablet', w: 768, h: 1024, touch: true },
     { name: '1024 small laptop', w: 1024, h: 768, touch: false }, { name: '1440 desktop', w: 1440, h: 900, touch: false }, { name: '1920 wide', w: 1920, h: 1080, touch: false }]);
-const VIEWS = ['dashboard', 'dashboard/inventory', 'new-bill', 'bills', 'customers', 'stock', 'stock/inward', 'stock/outward', 'outward-register', 'sales-transport', 'employees', 'settings', 'settings/formulas', 'settings/forms', 'users', 'reports/today', 'reports/out', 'design-system', 'my-pay'];
+const VIEWS = ['dashboard', 'dashboard/inventory', 'new-bill', 'bills', 'customers', 'stock', 'stock/inward', 'stock/outward', 'outward-register', 'sales-transport', 'employees', 'settings', 'settings/formulas', 'settings/forms', 'users', 'reports/today', 'reports/out', 'design-system', 'my-pay', 'demo'];
 
 async function seed(p) {
   await p.evaluate(() => {
@@ -85,6 +85,7 @@ let checks = 0;
 
 for (const vp of VIEWPORTS) for (const theme of ['light', 'dark']) {
   const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, hasTouch: vp.touch, isMobile: vp.touch, colorScheme: theme });
+  await ctx.addInitScript(() => { try { if (!localStorage.getItem('setup_force')) localStorage.setItem('setup_skip', '1'); } catch { /* blocked */ } });
   const p = await ctx.newPage();
   await p.goto(base + '#/dashboard'); await p.locator('.ds-topbar').waitFor(); await seed(p);
   await p.evaluate(t => { localStorage.theme_pref = t; }, theme); await p.reload(); await p.locator('.ds-topbar').waitFor();
@@ -105,6 +106,13 @@ for (const vp of VIEWPORTS) for (const theme of ['light', 'dark']) {
     if (v === 'customers' || v === 'employees') { await p.getByRole('button', { name: 'Ledger' }).first().click(quick).catch(() => {}); await p.waitForTimeout(100); }
     if (v === 'outward-register') { await p.getByRole('button', { name: /Review|Update returns/ }).first().click(quick).catch(() => {}); await p.waitForTimeout(100); }
     if (v === 'bills') { await p.getByRole('button', { name: 'Receive payment' }).first().click(quick).catch(() => {}); await p.waitForTimeout(100); }
+    if (v === 'demo') {                                                // demo mode: the bar, the sample data and the demo logins
+      await p.evaluate(() => { localStorage.mode_pref = 'demo'; sessionStorage.clear(); });
+      await p.reload(); await p.locator('.demo-bar').waitFor(); await p.locator('#login-password').waitFor(); await p.evaluate(src => (0, eval)(src), axeSrc);
+      (await p.evaluate(MEASURE, { touch: vp.touch })).forEach(([kind, msg]) => add(kind, msg, vp.name + ' / ' + theme + ' / demo sign-in'));
+      (await p.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map(x => ({ id: x.id, impact: x.impact, help: x.help, ex: x.nodes.slice(0, 2).map(n => n.target.join(' ').slice(0, 80)) })))).forEach(x => add('axe', `${x.impact} ${x.id} (${x.help}) e.g. ${x.ex.join(' | ')}`, vp.name + ' / ' + theme + ' / demo sign-in'));
+      await p.getByRole('button', { name: 'Proprietary', exact: true }).click(); await p.locator('.ds-sidebar').waitFor(); await p.waitForTimeout(150); await p.evaluate(src => (0, eval)(src), axeSrc);
+    }
     if (v === 'my-pay') {                                              // needs a signed-in person: set up a login, sign in as a driver
       await p.evaluate(() => {
         const d = new Date(), day = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -124,6 +132,7 @@ for (const vp of VIEWPORTS) for (const theme of ['light', 'dark']) {
     checks++;
     if (v === 'bills') await p.keyboard.press('Escape');
     if (v === 'my-pay') await p.evaluate(() => { localStorage.removeItem('bb_emp'); localStorage.removeItem('bb_eadv'); sessionStorage.clear(); });
+    if (v === 'demo') await p.evaluate(() => { localStorage.removeItem('mode_pref'); sessionStorage.clear(); });
   }
   await ctx.close();
 }
