@@ -10,12 +10,13 @@
   "scripts": {
     "dev": "npm run tokens && npm run dev -w apps/web",
     "build": "npm run tokens && npm run build -w apps/web",
+    "build:test": "npm run tokens && npm run build -w apps/web -- --mode test",
     "preview": "npm run preview -w apps/web",
     "tokens": "node packages/design-system/scripts/build-tokens.mjs",
     "test": "npm run test:domain && npm run test:ui",
     "test:domain": "node --test \"apps/web/tests/domain/*.test.js\" \"packages/design-system/tests/*.test.js\"",
-    "test:ui": "npm run build && node apps/web/tests/ui/run.mjs && node apps/web/tests/ui/audit.mjs",
-    "test:a11y": "npm run build && node apps/web/tests/ui/audit.mjs",
+    "test:ui": "npm run build:test && node apps/web/tests/ui/run.mjs && node apps/web/tests/ui/audit.mjs",
+    "test:a11y": "npm run build:test && node apps/web/tests/ui/audit.mjs",
     "test:legacy": "node tests/run.js"
   },
   "devDependencies": {

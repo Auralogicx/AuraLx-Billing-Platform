@@ -4,7 +4,7 @@ Each entry: version · date · what changed · tests added · baseline changed (
 
 ## v9.21 · 2026-12-01 · The sign-in is always the first page
 - On a copy where nobody can sign in yet, the first page is **first-run setup** (create the administrator: name, optional username, password twice); after that the first page is always the **sign-in screen**, including after a reload or when opening any address directly. Demo copies skip the setup (they have their own sign-ins, or start empty). `createFirstAdmin` works only while no administrator exists.
-- Test hook: `localStorage.setup_skip = "1"` skips the setup prompt (the UI test harness sets it, and `setup_force` turns that off for the setup test). While no administrator exists the app has no access control anyway.
+- Test hook: `localStorage.setup_skip = "1"` skips the setup prompt, but only in a test build (`npm run build:test`); production and demo builds ignore it. `setup_force` turns it off for the setup test.
 - Small text (`<small>`) is now at least 12px everywhere (found by the audit on the demo data).
 - **Tests added:** domain (`createFirstAdmin`) and UI (setup, then sign-in on every load). **Baseline changed:** no.
 

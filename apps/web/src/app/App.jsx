@@ -88,7 +88,7 @@ export function App() {
   }, [store, route.view]);
 
   /* The first page is always the sign-in. On a copy where nobody can sign in yet it is the first-run setup. Demo copies and the test harness skip the setup. */
-  const setupSkipped = store.adapter.demo || (() => { try { return localStorage.getItem('setup_skip') === '1'; } catch { return false; } })();
+  const setupSkipped = store.adapter.demo || (import.meta.env.VITE_ALLOW_SETUP_SKIP === '1' && (() => { try { return localStorage.getItem('setup_skip') === '1'; } catch { return false; } })());   // the second part exists only in test builds
   const setup = !loginRequired(D) && !setupSkipped && !U;
   const locked = (loginRequired(D) && !U) || setup;
   const forced = loginRequired(D) && !!U && !!U.mustChange;   // a temporary password must be replaced first

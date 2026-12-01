@@ -28,7 +28,7 @@ jobs:
       - run: npm ci
       - name: Domain and design-system tests
         run: npm run test:domain
-      - name: Build (tokens + Vite), as a demo site: temporary sample data, no real data
+      - name: Build (tokens and Vite) as a demo site with temporary sample data
         run: npm run build
         env:
           VITE_DEMO: '1'
