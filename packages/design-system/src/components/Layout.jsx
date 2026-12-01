@@ -25,13 +25,13 @@ export function Card({ title, subtitle, actions, tone, flush, collapsible, open,
     return (
       <section className={cx('ds-card', 'ds-collapsible', open && 'is-open', tone && `ds-card--tone-${tone}`, flush && 'ds-card--flush', className)} {...rest}>
         <header className="ds-card__head ds-collapsible__head">
-          <h3 className="ds-card__title ds-collapsible__title">
+          <h2 className="ds-card__title ds-collapsible__title">
             <button type="button" className="ds-collapsible__toggle" aria-expanded={!!open} aria-controls={open ? bodyId : undefined} onClick={() => onToggle && onToggle(!open)}>
               <Icon name="chevronRight" className="ds-collapsible__chev" />
               <span className="ds-collapsible__text">{title}</span>
               {!open && summary && <span className="ds-collapsible__summary">{summary}</span>}
             </button>
-          </h3>
+          </h2>
           {open && actions && <div className="ds-card__actions">{actions}</div>}
         </header>
         {open && <div id={bodyId} className="ds-collapsible__body">{subtitle && <p className="ds-card__sub">{subtitle}</p>}{children}</div>}
@@ -43,7 +43,7 @@ export function Card({ title, subtitle, actions, tone, flush, collapsible, open,
       {(title || actions) && (
         <header className="ds-card__head">
           <div>
-            {title && <h3 className="ds-card__title">{title}</h3>}
+            {title && <h2 className="ds-card__title">{title}</h2>}
             {subtitle && <p className="ds-card__sub">{subtitle}</p>}
           </div>
           {actions && <div className="ds-card__actions">{actions}</div>}
@@ -96,14 +96,33 @@ export function Segmented({ items, value, onChange, label, iconsOnly }) {
   );
 }
 
-/** Underlined tabs. items: [{ value, label }] */
-export function Tabs({ items, value, onChange, label }) {
+/**
+ * Underlined tabs (WAI-ARIA tabs pattern): arrow keys, Home and End move between tabs, only the selected tab is in the tab order.
+ * items: [{ value, label }]. Pass idPrefix and wrap the content in <TabPanel idPrefix=... value=... active> to link tabs and panel.
+ */
+export function Tabs({ items, value, onChange, label, idPrefix }) {
+  const auto = useId(), prefix = idPrefix || auto;
+  const tabId = v => prefix + '-tab-' + v;
+  const key = (i, e) => {
+    const n = items.length;
+    const j = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i - 1 + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : null;
+    if (j === null) return;
+    e.preventDefault(); onChange(items[j].value);
+    requestAnimationFrame(() => document.getElementById(tabId(items[j].value))?.focus());
+  };
   return (
     <div className="ds-tabs" role="tablist" aria-label={label}>
-      {items.map(it => (
-        <button type="button" role="tab" key={it.value} className="ds-tabs__item" aria-selected={value === it.value}
-          onClick={() => onChange(it.value)}>{it.label}</button>
+      {items.map((it, i) => (
+        <button type="button" role="tab" key={it.value} id={tabId(it.value)} className="ds-tabs__item" aria-selected={value === it.value}
+          aria-controls={idPrefix ? idPrefix + '-panel-' + it.value : undefined} tabIndex={value === it.value ? 0 : -1}
+          onClick={() => onChange(it.value)} onKeyDown={e => key(i, e)}>{it.label}</button>
       ))}
     </div>
   );
+}
+
+/** Content for the selected tab. Renders nothing when not active. */
+export function TabPanel({ idPrefix, value, active, className, children }) {
+  if (!active) return null;
+  return <div role="tabpanel" id={idPrefix + '-panel-' + value} aria-labelledby={idPrefix + '-tab-' + value} className={className}>{children}</div>;
 }

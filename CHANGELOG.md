@@ -2,6 +2,60 @@
 
 Each entry: version · date · what changed · tests added · baseline changed (yes/no + values) · manual checks · harness result line.
 
+## v9.16 · 2026-12-01 · Tiles, configurable formulas, phone and iPad, performance
+- **Inventory tiles use the Sales tile design:** the same card, hover highlight and "View … ›" link (Stock by product type, Inward, Outward, Payable), with the same fold ("Product type details", collapsed by default, each tile independent, remembered). The fold is always there, so it can be opened even with one or two product types; opened, it lists every product type. The list-tile component from v9.13 to v9.15 is removed.
+- **Smaller tiles on both dashboards:** less padding, tighter line spacing and gaps (about 15% shorter).
+- **Settings → Formulas (new tab, `#/settings/formulas`):** 13 business formulas are now configurable and used everywhere: available stock, purchase total and balance, supplier payable, trip expenses and cash balance, outward damage / expected crates / expected weight / expected cash, advance recovered from salary, net pay, customer balance; plus the bill column and total formulas. Each shows its names, an example result, a "Changed" badge and Reset. Invalid formulas (unknown name, bad brackets, missing operator, unknown function) are refused with the reason, and an invalid saved formula falls back to the default, so a bad edit cannot break a screen. Formulas accept + - * / ( ), min(a, b), max(a, b) and abs(a). Stored in `cfg.formulas` (only the ones you change). Defaults reproduce the old behaviour exactly (golden baseline unchanged).
+- **Phones (iPhone and Android):** the menu is a bottom bar within thumb reach (icon over label, 44px+, safe-area aware), dialogs open as bottom sheets, toasts sit above the bar, number fields open the decimal keypad, no double-tap zoom delay or grey tap flash, no pull-to-refresh bounce. **iPad:** portrait uses the top menu strip and two tile columns, landscape the side menu; comfortable gutters and card padding on touch. **Install:** manifest, icon and Apple web-app tags, so it can be added to the home screen and opens full screen.
+- **Performance:** formulas are tokenised once and cached; the Sales and Inventory dashboard numbers are computed once per save, not on every render. Measured with 3,200 bills, 300 customers and 500 purchases (`node apps/web/tests/ui/perf.mjs`): every screen opens in under 250 ms and a save re-renders in under 80 ms.
+- **Tests added:** domain (formula validation and overrides, every formula wired), UI (Formulas tab, Sales-style inventory tiles with hover, mobile layout). **Baseline changed:** no.
+
+## v9.15 · 2026-12-01 · Inventory tiles behave like the Sales tiles
+- The four Inventory tiles are the same width and height, show **3 product types**, and open with **"Show all n product types"** (chevron toggle, same look as the Sales tile fold). Each tile opens and closes on its own and the choice is remembered per tile (`inv_tiles`); collapsed by default.
+- Equal-size tiles: one-line label and caption, two-line meta, fixed trend slot, fixed row height. "Outward (sold) this month" is now "Outward this month". The Stock by product type tile shows the total available kg as its headline.
+- **Tests changed:** UI test checks equal sizes, three rows, independent expand and remembered state. **Baseline changed:** no.
+
+## v9.14 · 2026-12-01 · Inventory tiles by product type
+- **Inward this month**, **Outward (sold) this month** and **Payable to suppliers** are now list tiles like Stock by product type: the headline total (with trend) and one row per product type, the same types in the same order on every tile, six shown and "Show all n types" to open the rest. Each tile expands on its own. Inward rows show kg, crates and purchase value; outward rows show net kg and wastage; payable rows show the amount owed.
+- **Payable by type:** a supplier's balance is shared across the types they supplied in proportion to what was left unpaid on each purchase, so the types add up to the total payable (`typeBreakdown`). `ListTile` gained `value` and `trend`.
+- **Tests added:** domain (`typeBreakdown`) and UI (all tiles list the types, expand independently).
+- **Baseline changed:** no.
+
+## v9.13 · 2026-12-01 · Inventory dashboard: stock by product type and alert levels
+- Removed the **Empty crates in store** and **Outward entries** tiles from the Inventory dashboard.
+- New **Stock by product type** tile (design-system `ListTile`): available kg per product type (products without a type are grouped as Other), worst first, 6 shown and "Show all n types" to see the rest. Types that are low, out of stock or negative are flagged, with the products below their alert level named under them.
+- **Alert level per product:** new "Alert below kg" column in Stock → Overview (`product.low`, empty = no alert). A type is low when any product is below its own level, or the type total is below the sum of its products' levels. The alert card and the stock-by-product table show the same flags.
+- Removed the **Stock on hand** tile; the Stock by product type tile now shows "As of <date>".
+- **Tests added:** domain (`stockByType`) and UI (six visible, expand, low flag, threshold saved).
+- **Baseline changed:** no.
+
+## v9.12 · 2026-12-01 · Inventory dashboard
+- **Dashboard toggle:** a Sales / Inventory switch at the top of the dashboard (remembered in this browser). Sales is unchanged.
+- **Inventory dashboard:** tiles for stock on hand, inward this month (kg, crates, purchase value, trend vs last month), outward (sold) this month with wastage, payable to suppliers, empty crates in store and outward entries by status; an alert card for negative or out-of-stock products; stock by product with a level bar; last 14 days inward vs outward; supplier payables; trips this month (expenses, overspent trips). Numbers come from the pure `inventorySummary` (domain/inventory.js).
+- **Tests added:** domain (`inventorySummary`), UI (toggle, remembered choice, tiles); the audit now also covers the Inventory view.
+- **Baseline changed:** no.
+
+## v9.11 · 2026-12-01 · Trip details, outward invoice, registers, advances and wastage
+- **Transport details (inward stock and outward invoice)** now have four sections: 1 Vehicle details (vehicle type and number, departed and arrival date and time, driver, sales representative, helpers (add as many as needed), trip expense cash with the note "Cash in Hand for Trip Expenses"); 2 Transport / trip expenses (fuel, toll, loading and unloading, driver bata, food allowance, other, comments); 3 Employee advance payment during the trip (collapsed; employee picked from the people in section 1, amount, date and time defaulting to now, comments); 4 Trip expense summary (cash, each expense, balance shown as + or −, advances given). Old trips (food, fuel, bata, driver and sales advance) still display and count.
+- **Outward invoice:** the old vehicle number, sales person, driver and cash-in-hand fields are removed (they come from the transport details). The duplicate "Outward dispatch" section on the Outward tab is removed. Deleting an entry also deletes its trip.
+- **Registers:** the inward and outward registers show the trip columns (vehicle, driver, sales rep., helpers, departed, arrived, trip cash, expenses, cash balance, advances) and have from / to date and route filters (outward also keeps the status filter).
+- **Employee advances:** tracked month to month. Payroll shows advance brought forward, advances this month, recovered from salary, balance carried forward and net pay. "Pay salary" recovers the advance (up to the monthly salary, or a typed amount); the rest carries to the next month; paid months can be undone. Recoveries are stored as `eadv` records with `kind: 'recovery'`.
+- **New bill:** the item starts empty (choose from the list). New **Wastage (kg)** column (added to saved layouts by migration, after Net Wt). Wastage on bills is added to the Damage of the linked outward entry, and the reconciliation's expected sold weight uses damage + wastage.
+- **Tests added:** domain (trip summary, advance carry-over and recovery, wastage and damage, register filters) and UI (outward form, inward trip, outward register and wastage, payroll recovery); the accessibility audit opens the advance section.
+- **Baseline changed:** no.
+
+## v9.10 · 2026-11-30 · Responsive and accessibility audit and fixes
+- **Audit** (axe-core plus layout, tap-target and text-size checks on every screen at 320, 375, 414, 768, 1024, 1440 and 1920px, light and dark, with touch emulation). Layout was already sound (no horizontal page scroll, nothing off-screen). Findings and fixes:
+  - **Touch:** controls were 28 to 37px tall; on touch devices they are now 44px (buttons, menu items, tabs, switches, fold toggles, inputs, selects, the paper bill's fields). The tile "View report" link was 17px tall (below the 24px WCAG minimum), now at least 28px (44px on touch). Form text is 16px on touch (iOS no longer zooms into fields).
+  - **Text size:** nothing below 12px (was 10 to 11px in table headers, section labels, badges and bill labels).
+  - **Scaling:** sizes, spacing, radii and control heights are now rem (identical at the default font size), so they follow the browser's font-size setting.
+  - **Contrast:** hints and captions were 2.6 : 1 on white (now 4.6); success and warning text on their tinted badges were below 4.5 (darker greens and ambers); dark hint text raised for the lighter cards. The checker cannot test text on gradients, so a token test now covers every text colour on every surface, both themes.
+  - **Keyboard and screen readers:** skip link; unique page title per screen and an announcement on navigation; tables that scroll can be focused and scrolled with the keyboard; tabs support arrow keys, Home and End and link to their panels; dialogs label themselves, trap Tab and return focus to the button that opened them; empty table headers are named and header cells have `scope`.
+  - **Structure:** heading levels no longer skip (cards are `h2`, sub-sections `h3`); sidebar-style `aside` elements inside `main` replaced.
+  - **Other:** safe-area padding on the title band, menu strip and page for notched phones; content is centred on very wide screens; `theme-color` for the mobile browser bar; visible focus ring on inputs.
+- **Tests added:** token tests (AA on every surface, rem and 12px minimum); a responsive and accessibility audit (`apps/web/tests/ui/audit.mjs`, run by `npm run test:ui`).
+- **Baseline changed:** no.
+
 ## v9.9 · 2026-11-29 · Sales report: Discount tile removed
 - **Sales report (Dashboard, View report), first section:** the Discount tile is removed. The other eight tiles and the section's layout are unchanged. (A redesign of this section was tried and reverted at your request.)
 - **Not changed:** the discount total is still calculated in the data (`salesReport` returns it) and still appears in the Bills tables where it belongs.

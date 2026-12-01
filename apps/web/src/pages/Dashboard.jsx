@@ -1,6 +1,6 @@
 /* Dashboard (v8 dash): KPI tiles (collection details collapse inside each tile), the customer summary search, then collapsible chart, reminders, statistics and collection list. */
-import { useState } from 'react';
-import { Grid, StatCard, Badge, Card, DataTable, KeyValueTable, LinkButton, Button, EmptyState, Toolbar, Spacer } from '@auralx/design-system';
+import { useMemo, useState } from 'react';
+import { Grid, StatCard, Badge, Card, DataTable, KeyValueTable, LinkButton, Button, EmptyState, Toolbar, Spacer, Segmented } from '@auralx/design-system';
 import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
 import {
@@ -10,6 +10,7 @@ import {
 import { CustomerStatement } from '../components/CustomerStatement.jsx';
 import { SalesChart } from '../components/SalesChart.jsx';
 import { DueBadge } from '../components/common.jsx';
+import { InventoryDashboard } from './InventoryDashboard.jsx';
 
 const BAR = ['var(--color-chart-1)', 'var(--color-chart-5)', 'var(--color-chart-2)', 'var(--color-chart-3)', 'var(--color-chart-4)'];
 
@@ -35,18 +36,22 @@ function PeriodTile({ p, x, before, cmp, icon, tone, onOpen, L, ...fold }) {
   );
 }
 
-export function Dashboard() {
-  const { D } = useStore();
+function SalesDashboard() {
+  const { D, store } = useStore();
   const { go, L, setFocusCustomer } = useApp();
   const [open, setOpen] = useState(load);
   const [tiles, setTiles] = useState(loadTiles);
   const fold = k => ({ splitOpen: tiles[k], onSplitToggle: v => setTiles(o => { const n = { ...o, [k]: v }; try { localStorage.setItem(TKEY, JSON.stringify(n)); } catch { /* storage blocked */ } return n; }) });
-  const P = periods(), C = comparePeriods(), t = ld();
-  const T = periodStats(D, P.today.f, P.today.e), W = periodStats(D, P.week.f, P.week.e), M = periodStats(D, P.month.f, P.month.e);
-  const before = { today: periodStats(D, C.today.f, C.today.e), week: periodStats(D, C.week.f, C.week.e), month: periodStats(D, C.month.f, C.month.e) };
-  const cs = outstanding(D, t), total = sum(cs, x => x.b), od = cs.filter(x => x.days !== null && x.days < 0), overdue = sum(od, x => x.b);
-  const top = topCustomers(M.l), rem = reminders(D, cs, t), own = D.cfg.co.own;
-  const collRate = M.amt ? M.col / M.amt : 0;
+  /* The numbers only change when data changes (or the date does), so they are computed once per save, not on every render. */
+  const { P, C, t, T, W, M, before, cs, total, od, overdue, top, rem, own, collRate } = useMemo(() => {
+    const P = periods(), C = comparePeriods(), t = ld();
+    const T = periodStats(D, P.today.f, P.today.e), W = periodStats(D, P.week.f, P.week.e), M = periodStats(D, P.month.f, P.month.e);
+    const before = { today: periodStats(D, C.today.f, C.today.e), week: periodStats(D, C.week.f, C.week.e), month: periodStats(D, C.month.f, C.month.e) };
+    const cs = outstanding(D, t), total = sum(cs, x => x.b), od = cs.filter(x => x.days !== null && x.days < 0), overdue = sum(od, x => x.b);
+    const top = topCustomers(M.l), rem = reminders(D, cs, t), own = D.cfg.co.own;
+    const collRate = M.amt ? M.col / M.amt : 0;
+    return { P, C, t, T, W, M, before, cs, total, od, overdue, top, rem, own, collRate };
+  }, [D, store.version, ld()]);
 
   const toggle = k => v => setOpen(o => { const n = { ...o, [k]: v }; save(n); return n; });
   const setAll = v => { const n = allSet(v); save(n); setOpen(n); };
@@ -107,7 +112,7 @@ export function Dashboard() {
             ]} />
           </div>
           <div>
-            <h4 className="ds-overline" style={{ marginBottom: 'var(--space-2)' }}>Top customers</h4>
+            <h3 className="ds-overline" style={{ marginBottom: 'var(--space-2)' }}>Top customers</h3>
             {top.length ? <KeyValueTable rows={top.map(([id, v], i) => [
               <div key={id}>{custName(D, id)}<div className="app-bar"><i style={{ width: Math.round(v / top[0][1] * 100) + '%', background: BAR[i] }} /></div></div>, '₹' + fm(v)])} />
               : <p className="app-hint">No sales this month yet.</p>}
@@ -126,6 +131,22 @@ export function Dashboard() {
           </> },
         ]} /> : <EmptyState icon="check" title="No pending balances">Every customer is fully paid.</EmptyState>}
       </Card>
+    </div>
+  );
+}
+
+const VIEWS = [{ value: 'sales', label: 'Sales', icon: 'trend' }, { value: 'inventory', label: 'Inventory', icon: 'box' }];
+const VKEY = 'dash_view';
+const loadView = () => { try { return localStorage.getItem(VKEY) == 'inventory' ? 'inventory' : 'sales'; } catch { return 'sales'; } };
+
+/** Dashboard with a Sales / Inventory toggle (the choice is remembered in this browser). */
+export function Dashboard() {
+  const [view, setView] = useState(loadView);
+  const pick = v => { setView(v); try { localStorage.setItem(VKEY, v); } catch { /* storage blocked */ } };
+  return (
+    <div className="app-section">
+      <Toolbar><Segmented label="Dashboard view" items={VIEWS} value={view} onChange={pick} /></Toolbar>
+      {view == 'inventory' ? <InventoryDashboard /> : <SalesDashboard />}
     </div>
   );
 }

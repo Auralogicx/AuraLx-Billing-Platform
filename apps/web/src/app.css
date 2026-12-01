@@ -1,6 +1,6 @@
 /* App layout and the few app-specific surfaces (bill paper, chart, print). Design-system tokens only. */
 .app-shell { display: grid; grid-template-columns: var(--size-sidebar) minmax(0, 1fr); min-height: calc(100vh - var(--size-topbar)); }
-.app-main { padding: var(--space-6) var(--space-8) var(--space-10); max-width: 1320px; width: 100%; min-width: 0; }
+.app-main { padding: var(--space-6) var(--space-8) var(--space-10); max-width: 1320px; width: 100%; min-width: 0; margin-inline: auto; }
 .app-main--center { margin: 0 auto; max-width: 420px; padding-top: 12vh; }
 .app-section { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .app-split { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: var(--space-5); }
@@ -56,7 +56,7 @@
 .sheet__fields label { font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); color: var(--paper-muted); display: block; }
 .sheet__table { overflow-x: auto; }
 .sheet table { border-collapse: collapse; width: 100%; font-size: var(--font-size-md); }
-.sheet th { background: var(--paper-tint); color: var(--paper-text); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); text-align: center; border: 1px solid var(--ink); padding: var(--space-1-5) var(--space-1); white-space: nowrap; }
+.sheet th { position: relative; /* keeps .ds-sr text inside the scrolling table */ background: var(--paper-tint); color: var(--paper-text); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); text-align: center; border: 1px solid var(--ink); padding: var(--space-1-5) var(--space-1); white-space: nowrap; }
 .sheet td { border: 1px solid var(--paper-line); padding: 2px; min-width: 70px; }
 .sheet td.is-calc { text-align: right; padding: 3px var(--space-2); font-variant-numeric: tabular-nums; }
 .sheet td.is-tool { border: 0; min-width: 0; width: 1%; }
@@ -108,9 +108,49 @@
 .scale--preview > span { display: block; }
 .scale__step { display: flex; flex-direction: column; align-items: stretch; gap: 2px; font-size: var(--font-size-xs); cursor: pointer; }
 .scale__step input[type="color"] { width: 100%; height: 34px; padding: 0; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: none; cursor: pointer; }
-.scale__step small { color: var(--color-text-tertiary); font-size: 10px; }
+.scale__step small { color: var(--color-text-tertiary); font-size: var(--font-size-xs); }
 .scale__step.is-changed b::after { content: " ●"; color: var(--color-brand); }
 .a11y { display: flex; flex-direction: column; gap: var(--space-2); }
 .a11y__row { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto auto; gap: var(--space-2); align-items: center; font-size: var(--font-size-md); }
 .a11y__sample { display: grid; place-items: center; height: 30px; border-radius: var(--radius-sm); border: 1px solid var(--color-border); font-weight: var(--font-weight-semibold); }
 @media (max-width: 1100px) { .studio { grid-template-columns: minmax(0, 1fr); } .studio__editor { position: static; max-height: none; } .studio__panel { overflow: visible; } }
+
+/* Touch: the paper bill and its colour inputs get full-size tap targets */
+@media (pointer: coarse) {
+  .sheet input, .sheet select { height: var(--size-control-md); font-size: 16px; }
+  .sheet select { min-width: 8rem; }          /* room for the product name at touch text size; the table scrolls sideways */
+  .sheet td { min-width: 5.5rem; }
+  .scale__step input[type="color"] { height: var(--size-control-md); }
+}
+
+/* ---- Transport details form (inward stock, outward invoice) ---- */
+.trip-fields { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-4); }
+.trip-section { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
+.trip-section__title { font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); margin: 0; }
+.trip-section__toggle { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-height: var(--size-control-sm); padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.trip-section__chev { display: inline-block; width: 1em; }
+.trip-section__summary { font-weight: var(--font-weight-regular); color: var(--color-text-secondary); }
+.trip-section__note { margin: 0; }
+.trip-helpers { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+.trip-helpers legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.trip-adv { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)) auto; gap: var(--space-2); align-items: end; }
+.trip-summary { margin: 0; display: flex; flex-direction: column; gap: var(--space-1); max-width: 34rem; }
+.trip-summary > div { display: flex; justify-content: space-between; gap: var(--space-3); }
+.trip-summary dt { color: var(--color-text-secondary); }
+.trip-summary dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.trip-summary__total { border-top: 1px solid var(--color-border); padding-top: var(--space-1); }
+.trip-summary__total dt { color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
+
+/* ---- Inventory dashboard ---- */
+.inv-alerts { margin: 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.inv-level { min-width: 9rem; }
+.inv-bar { display: inline-block; min-width: 6rem; padding: 1px var(--space-2); background: linear-gradient(90deg, color-mix(in srgb, var(--c) 35%, transparent) calc(var(--w) * 100%), transparent 0); border-radius: var(--radius-sm); }
+
+/* ---- Settings → Formulas ---- */
+.formula-row { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) 0; border-top: 1px solid var(--color-border); }
+.formula-row:first-of-type { border-top: 0; padding-top: 0; }
+.formula-row__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.formula-row__id { margin-left: auto; }
+.formula-row__edit { display: flex; gap: var(--space-2); align-items: center; }
+.formula-row__edit .ds-input { flex: 1; min-width: 0; font-family: var(--font-family-mono); }
+.formula-row__err, .formula-row__hint, .formula-row__vars { margin: 0; font-size: var(--font-size-sm); }

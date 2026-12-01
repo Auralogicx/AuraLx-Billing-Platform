@@ -54,7 +54,7 @@ export function ComponentGallery() {
         <Card><EmptyState title="No bills yet" action={<Button variant="primary" icon="plus">New bill</Button>}>Bills you save appear here.</EmptyState></Card>
       </Grid>
       <Card title="Icons">
-        <Toolbar>{Object.keys(ICONS).map(n => <span key={n} title={n} style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: 76, fontSize: 10 }} className="ds-muted"><Icon name={n} size={20} />{n}</span>)}</Toolbar>
+        <Toolbar>{Object.keys(ICONS).map(n => <span key={n} title={n} style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: 76, fontSize: 'var(--font-size-xs)' }} className="ds-muted"><Icon name={n} size={20} />{n}</span>)}</Toolbar>
       </Card>
     </div>
   );

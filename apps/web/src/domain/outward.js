@@ -3,6 +3,7 @@ import { uid, fm, stamp } from './format.js';
 import { TOL, CTOL } from './config.js';
 import { who } from './access.js';
 import { findOrCreateProduct } from './stock.js';
+import { calcFormula } from './formulas.js';
 
 export const nextOutNo = D => 'OUT-' + String(D.out.reduce((a, o) => Math.max(a, +String(o.no).replace(/\D/g, '') || 0), 0) + 1).padStart(3, '0');
 
@@ -12,15 +13,17 @@ export function recon(D, o) {
     sc = bl.reduce((a, b) => a + (+b.cr || 0), 0),
     sg = Math.round(bl.reduce((a, b) => a + b.rows.reduce((x, r) => x + (+r.gw || 0), 0), 0) * 10) / 10,
     sn = bl.reduce((a, b) => a + (+b.kg || 0), 0),
-    exC = (+o.lc || 0) - (+o.rc || 0),
-    exG = Math.round(((+o.lg || 0) - (+o.rg || 0) - (+o.dmg || 0)) * 10) / 10,
+    exC = calcFormula(D.cfg, 'outward.expectedCrates', { lc: +o.lc || 0, rc: +o.rc || 0 }),
+    wst = Math.round(bl.reduce((a, b) => a + b.rows.reduce((x, r) => x + (+r.wst || 0), 0), 0) * 10) / 10,   // wastage / damage returned by customers, entered on the bills
+    dmgTotal = Math.round(calcFormula(D.cfg, 'outward.damage', { dmg: +o.dmg || 0, wst }) * 10) / 10,
+    exG = Math.round(calcFormula(D.cfg, 'outward.expectedWeight', { lg: +o.lg || 0, rg: +o.rg || 0, damage: dmgTotal }) * 10) / 10,
     dc = exC - sc, dg = Math.round((exG - sg) * 10) / 10,
     col = bl.reduce((a, b) => a + (+b.paid || 0), 0),
     dcol = Math.round(((+o.ccol || 0) - col) * 100) / 100, ccok = Math.abs(dcol) <= CTOL(D.cfg),
-    exCash = Math.round(((+o.cih || 0) + col - (+o.cex || 0)) * 100) / 100,
+    exCash = calcFormula(D.cfg, 'outward.expectedCash', { cih: +o.cih || 0, collected: col, expenses: +o.cex || 0 }),
     dm = Math.round((exCash - (+o.cret || 0)) * 100) / 100,
     sok = dc == 0 && Math.abs(dg) <= TOL(D.cfg), cok = Math.abs(dm) <= CTOL(D.cfg);
-  return { bl, sc, sg, sn, exC, exG, dc, dg, col, dcol, ccok, exCash, dm, sok, cok, ok: sok && cok && ccok };
+  return { bl, sc, sg, sn, wst, dmgTotal, exC, exG, dc, dg, col, dcol, ccok, exCash, dm, sok, cok, ok: sok && cok && ccok };
 }
 
 /** awaiting | pending | mismatch | approved */
@@ -53,17 +56,22 @@ export function reconMessage(D, o, r) {
   };
 }
 
-/** Start-of-day dispatch. f: { date, route, type, name, vno, sales, driver, lc, lg, cih, note } */
-export function addOutward(D, U, f) {
-  const d = f.date, nm = String(f.name || '').trim(), vn = String(f.vno || '').trim(), sp = String(f.sales || '').trim(), lc = +f.lc;
-  if (!d || !nm || !vn || !sp || !(lc > 0)) return { error: 'Enter date, product name, vehicle number, sales person and loaded crates' };
+/**
+ * Start-of-day dispatch. f: { date, route, type, name, lc, lg, note }. trip: the transport record (tripFromForm('out', ...)),
+ * which carries the vehicle, driver, sales representative and trip cash; it is linked to the entry.
+ */
+export function addOutward(D, U, f, trip) {
+  const d = f.date, nm = String(f.name || '').trim(), lc = +f.lc;
+  const vn = String((trip && trip.vno) || f.vno || '').trim(), sp = String((trip && trip.sales) || f.sales || '').trim();
+  if (!d || !nm || !vn || !(lc > 0)) return { error: 'Enter date, product name, loaded crates and the vehicle number in the transport details' };
   const p = findOrCreateProduct(D, nm, String(f.type || '').trim());
-  const o = { id: uid(), no: nextOutNo(D), date: d, prod: p.id, vno: vn.toUpperCase(), sales: sp, route: f.route || '', driver: String(f.driver || '').trim(), lc, lg: +f.lg || 0, cih: +f.cih || 0, note: String(f.note || '').trim(), by: who(U) };
+  const o = { id: uid(), no: nextOutNo(D), date: d, prod: p.id, vno: vn.toUpperCase(), sales: sp, route: f.route || '', driver: String((trip && trip.driver) || f.driver || '').trim(), lc, lg: +f.lg || 0, cih: +f.cih || 0, note: String(f.note || '').trim(), by: who(U) };
   D.out.push(o);
-  return { ok: true, entry: o, keys: ['prod', 'out'], message: 'Outward entry created' };
+  if (trip) { trip.link = o.id; trip.dir = 'out'; D.trip.push(trip); }
+  return { ok: true, entry: o, keys: ['prod', 'out', 'trip'], message: 'Outward entry created' };
 }
 
-/** End-of-day returns. f: { rc, rg, dmg, ccol, cret, cex, comment } */
+/** End-of-day returns. f: { rc, rg, dmg (extra damage; wastage on the bills is added automatically), ccol, cret, cex, comment } */
 export function saveReturns(D, U, id, f) {
   const o = D.out.find(x => x.id == id);
   if (!o || o.ap) return { error: 'This entry is approved. Reopen it to change the returns' };
@@ -88,12 +96,12 @@ export function reopenOutward(D, id) {
   return ['out'];
 }
 
-export function deleteOutward(D, id) { D.out = D.out.filter(x => x.id != id); return ['out']; }
+export function deleteOutward(D, id) { D.out = D.out.filter(x => x.id != id); D.trip = D.trip.filter(t => t.link != id); return ['out', 'trip']; }
 
-/** Register rows, newest first, filtered by date and status. */
-export function outwardRows(D, { date, status = 'all' } = {}) {
+/** Register rows, newest first, filtered by date (one day, or from / to), route and status. */
+export function outwardRows(D, { date, from, to, route, status = 'all' } = {}) {
   return D.out.map(o => ({ o, r: recon(D, o) }))
-    .filter(x => (!date || x.o.date == date) && (status == 'all' || statusKey(x.o, x.r) == status))
+    .filter(x => (!date || x.o.date == date) && (!from || x.o.date >= from) && (!to || x.o.date <= to) && (!route || x.o.route == route) && (status == 'all' || statusKey(x.o, x.r) == status))
     .sort((a, b) => a.o.date < b.o.date ? 1 : a.o.date > b.o.date ? -1 : b.o.no < a.o.no ? -1 : 1);
 }
 

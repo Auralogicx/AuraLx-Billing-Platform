@@ -118,7 +118,7 @@ T('stock: inward purchase creates product, supplier and payable', async p => {
 
 T('outward: create entry, returns, mismatch needs comment, approve', async p => {
   await p.goto(p.base + '#/stock/outward');
-  await p.locator('#out-name').fill('Banana'); await p.locator('#out-vno').fill('ka02'); await p.locator('#out-sales').fill('Ram'); await p.locator('#out-lc').fill('10');
+  await p.locator('#out-name').fill('Banana'); await p.locator('#trip-vno').fill('ka02'); await p.locator('#trip-sales').fill('Ram'); await p.locator('#out-lc').fill('10');
   await p.getByRole('button', { name: 'Create outward entry' }).click(); await toast(p, 'Outward entry created');
   await p.getByRole('button', { name: 'Update returns' }).click();
   await p.locator('#outward-panel [name="rc"]').fill('3');
@@ -128,6 +128,167 @@ T('outward: create entry, returns, mismatch needs comment, approve', async p => 
   await p.getByRole('button', { name: 'Approve with variance' }).click(); await toast(p, 'Approved');
   const ap = await D(p, () => window.__billing.store.D.out[0].ap);
   assert(ap && ap.variance, 'approved with variance');
+});
+
+T('outward form: transport sections, no vehicle/sales/driver/cash-in-hand fields, one dispatch section', async p => {
+  await p.goto(p.base + '#/stock/outward');
+  for (const l of ['Vehicle number', 'Sales representative', 'Driver name']) assert(await p.getByLabel(l, { exact: true }).count() == 1, 'transport field ' + l);
+  assert(await p.locator('#trip-cash').count() == 1 && await p.getByText('Cash in Hand for Trip Expenses').count() == 1, 'trip cash field with its note');
+  assert(await p.getByLabel('Cash in hand to salesman (₹)').count() == 0 && await p.getByLabel('Sales person', { exact: true }).count() == 0, 'old outward fields gone');
+  assert(await p.getByRole('heading', { name: 'Outward dispatch' }).count() == 0, 'duplicate dispatch section removed');
+  for (const h of ['1. Vehicle details', '2. Transport / trip expenses', '3. Employee advance payment during trip', '4. Trip expense summary']) assert(await p.getByRole('heading', { name: h }).count() == 1, h);
+  assert(await p.getByRole('button', { name: /3\. Employee advance/ }).getAttribute('aria-expanded') == 'false', 'advance section starts collapsed');
+});
+
+T('inward trip: expenses reduce trip cash, helpers, advance during trip, summary, register filters', async p => {
+  await p.goto(p.base + '#/stock/inward');
+  await p.locator('[name="name"]').first().fill('Papaya'); await p.locator('[name="kg"]').fill('100'); await p.locator('[name="supplier"]').fill('Ravi');
+  await p.locator('[name="route"]').first().selectOption({ label: 'Route 2' });
+  await p.locator('#trip-vno').fill('ka05'); await p.locator('#trip-driver').fill('Dan'); await p.locator('#trip-sales').fill('Ram');
+  await p.getByRole('button', { name: 'Add helper' }).click(); await p.getByLabel('Helper 1 name').fill('Hari'); await p.getByLabel('Helper 2 name').fill('Jo');
+  await p.locator('#trip-cash').fill('3000'); await p.locator('#trip-fuel').fill('1200'); await p.locator('#trip-toll').fill('300'); await p.locator('#trip-misc').fill('100');
+  const bal = p.getByTestId('trip-balance'); assert((await bal.innerText()).includes('+₹1,400'), 'balance shown: ' + await bal.innerText());
+  await p.locator('#trip-fuel').fill('3500'); assert((await bal.innerText()).includes('−₹900'), 'overspent shows minus: ' + await bal.innerText());
+  await p.getByRole('button', { name: /3\. Employee advance/ }).click();
+  await p.getByRole('button', { name: 'Add advance' }).click();
+  const opts = await p.getByLabel('Advance 1 employee').locator('option').allInnerTexts();
+  assert(['Dan', 'Ram', 'Hari', 'Jo'].every(n => opts.includes(n)), 'advance employees come from section 1: ' + opts);
+  await p.getByLabel('Advance 1 employee').selectOption('Dan'); await p.getByLabel('Amount').last().fill('500');
+  assert((await p.getByLabel('Date & time').last().inputValue()).startsWith(today()), 'advance date defaults to now');
+  await p.getByRole('button', { name: 'Save inward stock' }).click(); await toast(p, 'Inward stock saved');
+  const t = await D(p, () => window.__billing.store.D.trip[0]);
+  assert(t.helpers.join() == 'Hari,Jo' && t.cash == 3000 && t.fuel == 3500 && t.advs.length == 1 && t.advs[0].emp == 'Dan', 'trip saved: ' + JSON.stringify(t));
+  assert(await p.locator('#trip-vno').inputValue() == '', 'form cleared after save');
+  const reg = p.locator('.ds-card', { has: p.getByRole('heading', { name: 'Inward register' }) });
+  await reg.getByText('KA05').waitFor();
+  await reg.getByLabel('Filter by route').selectOption({ label: 'Route 1' });
+  assert(await reg.getByText('No inward stock for these filters').count() == 1, 'route filter hides other routes');
+  await reg.getByLabel('Filter by route').selectOption({ label: 'Route 2' }); assert(await reg.getByText('KA05').count() == 1, 'route filter keeps matches');
+  await reg.getByLabel('From date').fill('2999-01-01'); assert(await reg.getByText('No inward stock for these filters').count() == 1, 'date filter');
+  await reg.getByRole('button', { name: 'Clear filters' }).click(); assert(await reg.getByText('KA05').count() == 1, 'filters cleared');
+});
+
+T('outward register: route and date filters; wastage on a bill adds to the damage', async p => {
+  await p.goto(p.base + '#/stock/outward');
+  await p.locator('#out-name').fill('Banana'); await p.locator('#out-lc').fill('10'); await p.locator('[name="lg"]').fill('300');
+  await p.locator('[name="route"]').first().selectOption({ label: 'Route 3' }); await p.locator('#trip-vno').fill('ka09'); await p.locator('#trip-sales').fill('Ram');
+  await p.getByRole('button', { name: 'Create outward entry' }).click(); await toast(p, 'Outward entry created');
+  await p.goto(p.base + '#/new-bill');
+  await p.locator('#bh-cust').selectOption({ label: 'SRIDEVI' });
+  assert(await p.getByLabel('Item row 1').inputValue() == '', 'item starts empty');
+  assert(await p.getByRole('columnheader', { name: 'Wastage (kg)' }).count() == 1, 'wastage column on the bill');
+  await p.locator('#bill-outward').selectOption({ index: 2 });
+  await p.getByLabel('Item row 1').selectOption({ label: 'Banana' });
+  await p.getByLabel('Issued Crates row 1').fill('5'); await p.getByLabel('Gross Wt row 1').fill('120'); await p.getByLabel('Wastage (kg) row 1').fill('4'); await p.getByLabel('Rate row 1').fill('10');
+  await p.getByRole('button', { name: 'Save bill' }).click(); await toast(p, 'saved');
+  await p.goto(p.base + '#/stock/outward');
+  await p.getByRole('button', { name: 'Update returns' }).click();
+  await p.locator('#outward-panel [name="dmg"]').fill('3'); await p.getByRole('button', { name: 'Save returns' }).click(); await toast(p, 'Returns saved');
+  const reg = p.locator('.ds-card', { has: p.getByRole('heading', { name: 'Outward register' }) });
+  assert((await reg.locator('tbody tr').first().innerText()).includes('7'), 'damage 3 + wastage 4 = 7 shown in the register');
+  await reg.getByLabel('Filter by route').selectOption({ label: 'Route 1' }); assert(await reg.getByText('No outward entries yet').count() == 1, 'route filter');
+  await reg.getByLabel('Filter by route').selectOption({ label: 'Route 3' }); assert(await reg.locator('tbody tr').count() == 1, 'route filter keeps match');
+  await reg.getByLabel('To date').fill('2000-01-01'); assert(await reg.locator('tbody tr', { hasText: 'OUT-001' }).count() == 0, 'date filter');
+});
+
+T('payroll: advance balance carries forward until recovered on pay day', async p => {
+  await p.evaluate(() => { const s = window.__billing.store, D = s.D, m = new Date(), pm = new Date(m.getFullYear(), m.getMonth() - 1, 10), f = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    D.emp.push({ id: 'e1', name: 'Dan', role: 'Driver', monthly: 10000 }); D.eadv.push({ id: 'a1', emp: 'e1', date: f(pm), amt: 14000, note: 'big' }, { id: 'a2', emp: 'e1', date: f(m), amt: 1000, note: '' }); s.commit(['emp', 'eadv']); });
+  await p.goto(p.base + '#/employees');
+  const d = new Date(), last = new Date(d.getFullYear(), d.getMonth() - 1, 1), ym = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0');
+  await p.getByLabel('Payroll month').fill(ym(last));
+  await p.locator('tr', { hasText: 'Dan' }).last().getByRole('button', { name: 'Pay salary' }).click(); await toast(p, 'advance recovered');   // recovers 10,000 of 14,000
+  await p.getByLabel('Payroll month').fill(ym(d));
+  const cur = p.locator('tr', { hasText: 'Dan' }).last(); const txt = await cur.innerText();
+  assert(txt.includes('4,000') && txt.includes('1,000') && txt.includes('5,000'), 'b/f 4,000 + 1,000 new = 5,000 to recover: ' + txt);
+  await cur.getByRole('button', { name: 'Pay salary' }).click(); await toast(p, 'advance recovered');
+  assert(await p.locator('tr', { hasText: 'Dan' }).last().getByText('Paid').count() == 1, 'marked paid');
+  assert((await D(p, () => window.__billing.store.D.eadv.filter(a => a.kind == 'recovery').length)) == 2, 'both recoveries recorded');
+});
+
+T('dashboard: Sales / Inventory toggle, remembered, inventory tiles and stock by product', async p => {
+  await p.goto(p.base + '#/dashboard');
+  const sales = p.getByRole('button', { name: 'Sales', exact: true }), inv = p.getByRole('button', { name: 'Inventory', exact: true });
+  assert(await sales.getAttribute('aria-pressed') == 'true' && await p.getByText('Outstanding balance', { exact: true }).count() >= 1, 'opens on Sales');
+  await p.evaluate(() => { const s = window.__billing.store; s.D.inw.push({ id: 'i1', date: new Date().toISOString().slice(0, 10), prod: 'p1', kg: 800, cr: 30, sup: 's1', total: 9000, paid: 3000 }); s.D.sup.push({ id: 's1', name: 'Ravi' }); s.commit(['inw', 'sup']); });
+  await inv.click(); await p.getByText('Stock by product type', { exact: true }).waitFor();
+  assert(await inv.getAttribute('aria-pressed') == 'true' && await p.getByText('Outstanding balance', { exact: true }).count() == 0, 'inventory view replaces the sales tiles');
+  for (const l of ['Stock by product type', 'Inward this month', 'Outward this month', 'Payable to suppliers']) assert(await p.getByText(l, { exact: true }).count() == 1, 'tile ' + l);
+  for (const l of ['Empty crates in store', 'Outward entries']) assert(await p.getByText(l, { exact: true }).count() == 0, 'tile removed: ' + l);
+  assert(await p.getByText('Stock on hand', { exact: true }).count() == 0, 'stock on hand tile removed');
+  assert((await p.locator('.ds-stat', { hasText: 'Stock by product type' }).innerText()).includes('As of'), 'date shown on the stock tile');
+  assert(await p.getByRole('heading', { name: 'Stock by product' }).count() == 1 && await p.getByRole('cell', { name: '₹6,000' }).count() >= 1, 'stock table and payable shown');
+  await p.reload(); await p.locator('.ds-topbar').waitFor();
+  assert(await p.getByRole('button', { name: 'Inventory', exact: true }).getAttribute('aria-pressed') == 'true', 'choice remembered');
+  await p.getByRole('button', { name: 'Sales', exact: true }).click(); assert(await p.getByText('Outstanding balance', { exact: true }).count() >= 1, 'back to Sales');
+});
+
+T('inventory tiles: Sales-style fold per tile (collapsed, independent, remembered), hover highlight, low-stock flag', async p => {
+  await p.goto(p.base + '#/stock/overview');
+  await p.evaluate(() => { const s = window.__billing.store, D = s.D, d = new Date().toISOString().slice(0, 10);
+    D.prod.length = 0; ['Banana', 'Papaya', 'Mango', 'Guava', 'Apple'].forEach((t, i) => { D.prod.push({ id: 'p' + i, name: t + ' A', type: t }); D.inw.push({ id: 'i' + i, date: d, prod: 'p' + i, kg: 500, cr: 10 }); });
+    s.commit(['prod', 'inw']); });
+  await p.reload(); await p.locator('.ds-topbar').waitFor();
+  const low = p.getByLabel('Low-stock alert for Banana A'); await low.fill('800'); await low.press('Tab');
+  assert((await p.evaluate(() => window.__billing.store.D.prod[0].low)) == 800, 'alert level saved on the product');
+  await p.goto(p.base + '#/dashboard'); await p.getByRole('button', { name: 'Inventory', exact: true }).click();
+  const tile = l => p.locator('.ds-stat', { hasText: l });
+  const stock = tile('Stock by product type'), inw = tile('Inward this month'), out = tile('Outward this month'), pay = tile('Payable to suppliers');
+  await stock.waitFor();
+  assert(await p.locator('.ds-stat [aria-expanded="true"]').count() == 0, 'every tile starts collapsed, as on the Sales dashboard');
+  for (const t of [stock, inw, out, pay]) assert(await t.getByRole('button', { name: 'Product type details' }).count() == 1, 'each tile has the fold toggle even with few types');
+  const w = await Promise.all([stock, inw, out, pay].map(t => t.boundingBox()));
+  assert(w.every(x => Math.abs(x.width - w[0].width) < 1), 'same width');
+  assert(await stock.locator('.ds-stat__split').count() == 0, 'types hidden until opened');
+  await inw.getByRole('button', { name: 'Product type details' }).click();
+  assert(await inw.locator('.ds-stat__split > div').count() == 5 && await pay.locator('.ds-stat__split').count() == 0 && await stock.locator('.ds-stat__split').count() == 0, 'opens on its own and lists every product type');
+  const h0 = (await out.boundingBox()).height; await stock.getByRole('button', { name: 'Product type details' }).click();
+  const st = await stock.locator('.ds-stat__split').innerText();
+  assert(st.includes('Banana · Low stock') && st.includes('Papaya') && (await out.boundingBox()).height == h0, 'low type flagged; other tiles unaffected: ' + st);
+  const hover = async t => { await t.hover(); await p.waitForTimeout(250); return t.evaluate(e => getComputedStyle(e).borderTopColor); };
+  const rest = await out.evaluate(e => getComputedStyle(e).borderTopColor);
+  assert(await hover(out) != rest, 'hover highlights an inventory tile like a Sales tile');
+  await p.reload(); await p.locator('.ds-topbar').waitFor();
+  assert(await inw.locator('.ds-stat__split').count() == 1 && await pay.locator('.ds-stat__split').count() == 0, 'open state remembered per tile');
+  await pay.getByText('View suppliers ›').click(); await p.waitForURL('**/stock/inward');
+});
+
+T('settings: Formulas tab edits a formula, refuses invalid ones, resets, and the app uses it', async p => {
+  await p.goto(p.base + '#/settings');
+  await p.getByRole('tab', { name: 'Formulas' }).click(); await p.waitForURL('**/settings/formulas'); await p.getByRole('heading', { name: 'Bill totals' }).waitFor();
+  for (const h of ['Stock', 'Trips', 'Outward reconciliation', 'Payroll and advances', 'Customers', 'Bill item columns', 'Bill totals']) assert(await p.getByRole('heading', { name: h, exact: true }).count() == 1, 'group ' + h);
+  const box = p.getByLabel('Formula for Total trip expenses (₹)');
+  assert(await box.inputValue() == 'fuel+toll+load+bata+food+misc', 'default shown');
+  await box.fill('fuel+oops'); await box.press('Tab'); await toast(p, 'Unknown name');
+  assert(await p.getByRole('alert').filter({ hasText: 'Unknown name "oops"' }).count() == 1, 'error shown beside the formula');
+  assert((await p.evaluate(() => window.__billing.store.D.cfg.formulas?.['trip.expense'])) === undefined, 'invalid formula not saved');
+  await box.fill('fuel+toll'); await box.press('Tab'); await toast(p, 'Formula saved');
+  assert((await p.locator('.formula-row', { has: p.getByText('Total trip expenses (₹)', { exact: true }) }).innerText()).includes('Changed'), 'marked as changed');
+  await p.goto(p.base + '#/stock/inward');
+  await p.locator('#trip-cash').fill('1000'); await p.locator('#trip-fuel').fill('300'); await p.locator('#trip-toll').fill('100'); await p.locator('#trip-misc').fill('50');
+  assert((await p.getByTestId('trip-balance').innerText()).includes('+₹600'), 'trip summary uses the custom formula (misc not counted): ' + await p.getByTestId('trip-balance').innerText());
+  await p.goto(p.base + '#/settings/formulas');
+  await p.locator('.formula-row', { has: p.getByText('Total trip expenses (₹)', { exact: true }) }).getByRole('button', { name: 'Reset' }).click(); await toast(p, 'Default restored');
+  assert(await p.getByLabel('Formula for Total trip expenses (₹)').inputValue() == 'fuel+toll+load+bata+food+misc', 'reset to default');
+  const nw = p.getByLabel('Formula for Net Wt'); await nw.fill('gw-lw-1'); await nw.press('Tab'); await toast(p, 'Formula saved');
+  assert((await p.evaluate(() => window.__billing.store.D.cfg.cols.find(c => c.id == 'nw').f)) == 'gw-lw-1', 'bill column formula editable here too');
+});
+
+T('mobile: bottom menu bar on phones, side menu on iPad landscape, decimal keypad, install metadata', async p => {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(p.base + '#/dashboard'); await p.locator('.ds-sidebar').waitFor();
+  const bar = await p.locator('.ds-sidebar').evaluate(e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return { pos: c.position, bottom: Math.round(innerHeight - r.bottom), w: Math.round(r.width) }; });
+  assert(bar.pos == 'fixed' && bar.bottom == 0 && bar.w == 390, 'menu is a fixed bottom bar on a phone: ' + JSON.stringify(bar));
+  const item = await p.locator('.ds-nav-item').first().evaluate(e => { const r = e.getBoundingClientRect(); return { h: r.height, dir: getComputedStyle(e).flexDirection }; });
+  assert(item.dir == 'column' && item.h >= 44, 'icon over label, 44px tall: ' + JSON.stringify(item));
+  const last = await p.locator('main').evaluate(e => parseFloat(getComputedStyle(e).paddingBottom));
+  assert(last >= 80, 'page content is not hidden behind the bar (padding ' + last + ')');
+  await p.setViewportSize({ width: 1180, height: 820 });
+  assert(await p.locator('.ds-sidebar').evaluate(e => getComputedStyle(e).position) != 'fixed' && await p.locator('.ds-sidebar').evaluate(e => e.getBoundingClientRect().width) < 260, 'iPad landscape keeps the side menu');
+  await p.goto(p.base + '#/new-bill'); await p.locator('.sheet input[type="number"]').first().waitFor();
+  assert(await p.locator('.sheet input[type="number"]').first().getAttribute('inputmode') == 'decimal', 'number fields ask for the decimal keypad');
+  assert(await p.locator('link[rel="manifest"]').count() == 1 && await p.locator('meta[name="apple-mobile-web-app-capable"]').count() == 1 && await p.locator('link[rel="apple-touch-icon"]').count() == 1, 'install-to-home-screen metadata');
+  assert((await p.request.get(p.base + 'manifest.webmanifest')).ok(), 'manifest is served');
 });
 
 T('roles: login lock, PIN check, role menus', async p => {

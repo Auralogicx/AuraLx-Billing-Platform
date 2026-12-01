@@ -100,21 +100,34 @@ export function ToastProvider({ children, duration = 2800 }) {
 }
 
 /* ---------- Modal ---------- */
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Dialog: labelled, traps Tab inside, closes on Escape or backdrop click, and returns focus to what opened it. */
 export function Modal({ open, title, onClose, children, footer, width }) {
-  const ref = useRef();
+  const ref = useRef(), titleId = useId(), closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     if (!open) return;
-    const k = e => { if (e.key === 'Escape') onClose(); };
-    addEventListener('keydown', k);
-    const first = ref.current?.querySelector('input, select, textarea, button:not([data-close])');
-    first?.focus();
-    return () => removeEventListener('keydown', k);
-  }, [open, onClose]);
+    const opener = document.activeElement, box = ref.current;
+    const list = () => [...box.querySelectorAll(FOCUSABLE)].filter(e => e.offsetParent !== null);
+    const key = e => {
+      if (e.key === 'Escape') { closeRef.current(); return; }
+      if (e.key !== 'Tab') return;
+      const f = list(); if (!f.length) { e.preventDefault(); return; }
+      const first = f[0], last = f[f.length - 1];
+      if (!box.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    addEventListener('keydown', key);
+    (box.querySelector('input, select, textarea, button:not([data-close])') || box).focus();
+    return () => { removeEventListener('keydown', key); if (opener && opener.focus) opener.focus(); };
+  }, [open]);
   if (!open) return null;
   return (
     <div className="ds-overlay np" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="ds-modal" role="dialog" aria-modal="true" aria-label={title} ref={ref} style={width ? { width: `min(${width}px, 100%)` } : undefined}>
-        <div className="ds-modal__head"><h2>{title}</h2><Button variant="ghost" icon="x" label="Close" data-close onClick={onClose} /></div>
+      <div className="ds-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={ref} style={width ? { width: `min(${width}px, 100%)` } : undefined}>
+        <div className="ds-modal__head"><h2 id={titleId}>{title}</h2><Button variant="ghost" icon="x" label="Close" data-close onClick={onClose} /></div>
         <div className="ds-modal__body">{children}</div>
         {footer && <div className="ds-modal__foot">{footer}</div>}
       </div>

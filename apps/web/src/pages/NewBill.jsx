@@ -36,7 +36,7 @@ function SidePanel({ B, onUse }) {
           s.adjustments ? ['Balance adjustments', (s.adjustments > 0 ? '− ' : '+ ') + '₹' + fm(Math.abs(s.adjustments))] : null,
           c.due ? ['Payment due date', c.due] : null, ['Crates with customer', fm(s.crates)],
         ]} /></div>
-        <h4 className="ds-overline" style={{ margin: 'var(--space-3) 0 var(--space-1)' }}>Recent bills</h4>
+        <h3 className="ds-overline" style={{ margin: 'var(--space-3) 0 var(--space-1)' }}>Recent bills</h3>
         <KeyValueTable rows={s.bills.slice().sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 8).map(b =>
           [<span key="n">#{b.no}<br /><small className="ds-muted">{b.date}</small></span>, <span key="v">₹{fm(b.billed)}<br /><small className="ds-muted">{fm(b.paid)} paid</small></span>])} />
         {!s.bills.length && <p className="app-hint">No bills yet</p>}
@@ -97,8 +97,8 @@ export function NewBill() {
   const cell = (r, i, c) => {
     if (c.t == 'f') return <td key={c.id} className="is-calc">{fm(r[c.id])}</td>;
     if (c.t == 'prod') return <td key={c.id}><select aria-label={`${c.label} row ${i + 1}`} value={r[c.id] ?? ''} onChange={e => set(`rows.${i}.${c.id}`, e.target.value)}>
-      {D.prod.map(p => <option key={p.id} value={p.id}>{prodName(D, p.id)}</option>)}</select></td>;
-    return <td key={c.id}><input aria-label={`${c.label} row ${i + 1}`} data-cell={`${i}.${c.id}`} type={c.t == 'num' ? 'number' : 'text'} step="any" value={r[c.id] ?? ''} onChange={e => set(`rows.${i}.${c.id}`, e.target.value)} /></td>;
+      <option value="">— select item —</option>{D.prod.map(p => <option key={p.id} value={p.id}>{prodName(D, p.id)}</option>)}</select></td>;
+    return <td key={c.id}><input aria-label={`${c.label} row ${i + 1}`} data-cell={`${i}.${c.id}`} type={c.t == 'num' ? 'number' : 'text'} inputMode={c.t == 'num' ? 'decimal' : undefined} step="any" value={r[c.id] ?? ''} onChange={e => set(`rows.${i}.${c.id}`, e.target.value)} /></td>;
   };
   const hint = balanceHint(B);
   const outs = billOutwardOptions(D, B.out);
@@ -132,7 +132,7 @@ export function NewBill() {
           <div className="sheet__fields">{C.hdr.map(headerField)}</div>
           <div className="sheet__table">
             <table>
-              <thead><tr>{C.cols.map(x => <th key={x.id}>{x.label}</th>)}<th className="np" /></tr></thead>
+              <thead><tr>{C.cols.map(x => <th key={x.id} scope="col">{x.label}</th>)}<th className="np" scope="col"><span className="ds-sr">Remove row</span></th></tr></thead>
               <tbody>{B.rows.map((r, i) => <tr key={i}>{C.cols.map(c => cell(r, i, c))}
                 <td className="is-tool np"><Button size="sm" variant="ghost" icon="x" label={`Remove row ${i + 1}`} onClick={() => { B.rows.splice(i, 1); calc(D, B); touchDraft(); }} /></td></tr>)}</tbody>
             </table>
@@ -140,7 +140,7 @@ export function NewBill() {
           <div className="sheet__totals">
             {C.foot.map(f => <div key={f.id}><span>{f.label}</span>
               {f.t == 'f' ? <b data-out={f.id}>{fm(B.f[f.id])}</b>
-                : <input type="number" step="any" aria-label={f.label} data-foot={f.id} value={B.f[f.id] ?? ''} onChange={e => set('f.' + f.id, e.target.value)} />}
+                : <input type="number" inputMode="decimal" step="any" aria-label={f.label} data-foot={f.id} value={B.f[f.id] ?? ''} onChange={e => set('f.' + f.id, e.target.value)} />}
             </div>)}
           </div>
           <div className="np" style={{ marginTop: 'var(--space-2)' }}>
@@ -149,7 +149,7 @@ export function NewBill() {
           </div>
           <div className="sheet__sign"><span>Receiver's Signatory</span><span>For {co.name}<br />Authorised Signatory</span></div>
         </div>
-        <aside className="bill-aside np"><SidePanel B={B} onUse={setCust} /></aside>
+        <div className="bill-aside np"><SidePanel B={B} onUse={setCust} /></div>
       </div>
       {editing && <p className="app-hint np">Changes to this bill update the carried-forward balance on the customer's later bills. <Button size="sm" variant="ghost" onClick={() => go('bills')}>Back to bills</Button></p>}
     </div>

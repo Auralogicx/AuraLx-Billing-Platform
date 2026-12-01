@@ -1,13 +1,15 @@
 /* Customers, balances, ledgers and customer payments (v8 bal, lrows, crOut, isAdj, cm, addDP, addP). */
+import { calcFormula } from './formulas.js';
 import { uid, ld, fm, digits, daysUntil, sum } from './format.js';
 
 /** A payment whose note contains "adjustment" is a balance correction, not cash collected. */
 export const isAdj = p => /adjustment/i.test(p.note || '');
 
 /** Customer balance = opening + Σ(billed − paid on bills) − Σ later payments. */
-export const bal = (D, c) =>
-  (+c.open || 0) + D.bills.filter(b => b.cust == c.id).reduce((s, b) => s + b.billed - b.paid, 0)
-  - D.pay.filter(p => p.cust == c.id).reduce((s, p) => s + (+p.amt || 0), 0);
+export const bal = (D, c) => {
+  const L = D.bills.filter(b => b.cust == c.id);
+  return calcFormula(D.cfg, 'customer.balance', { open: +c.open || 0, billed: L.reduce((s, b) => s + b.billed, 0), paid: L.reduce((s, b) => s + b.paid, 0), payments: D.pay.filter(p => p.cust == c.id).reduce((s, p) => s + (+p.amt || 0), 0) });
+};
 
 /** Crates still with a customer (all customers when cid is empty). */
 export const crOut = (D, cid) => D.bills.filter(b => !cid || b.cust == cid).reduce((a, b) => a + (+b.cr || 0) - (+b.f.rc || 0), 0);

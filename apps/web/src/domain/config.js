@@ -40,7 +40,7 @@ export const defCfg = () => ({
   hdr: [{ id: 'no', label: 'No.', t: 'txt' }, { id: 'date', label: 'Date', t: 'date' }, { id: 'cust', label: 'M/s.', t: 'cust' }, { id: 'due', label: 'Payment due date', t: 'date' }],
   cols: [
     { id: 'item', label: 'Item', t: 'prod' }, { id: 'cr', label: 'Issued Crates', t: 'num' }, { id: 'gw', label: 'Gross Wt', t: 'num' },
-    { id: 'lw', label: 'Less Crate Wt', t: 'f', f: 'cr*2' }, { id: 'nw', label: 'Net Wt', t: 'f', f: 'gw-lw' }, { id: 'rt', label: 'Rate', t: 'num' },
+    { id: 'lw', label: 'Less Crate Wt', t: 'f', f: 'cr*2' }, { id: 'nw', label: 'Net Wt', t: 'f', f: 'gw-lw' }, { id: 'wst', label: 'Wastage (kg)', t: 'num' }, { id: 'rt', label: 'Rate', t: 'num' },
     { id: 'am', label: 'Amount', t: 'f', f: 'nw*rt' },
   ],
   foot: [
@@ -68,6 +68,11 @@ export function mig(C) {
     C.foot.splice(i + 1, 0, { id: 'disc', label: 'Discount', t: 'in' });
     const g = C.foot.find(f => f.id == 'gt');
     if (g && g.f == 'tot+old') g.f = 'tot+old-disc';
+    ch = true;
+  }
+  if (!C.cols.some(c => c.id == 'wst')) {                       // wastage / damage returned during the sale, per item
+    const i = C.cols.findIndex(c => c.id == 'nw');
+    C.cols.splice(i >= 0 ? i + 1 : C.cols.length, 0, { id: 'wst', label: 'Wastage (kg)', t: 'num' });
     ch = true;
   }
   return ch;

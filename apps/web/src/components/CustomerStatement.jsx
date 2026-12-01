@@ -87,7 +87,7 @@ export function CustomerStatement() {
           <div className="np" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginTop: 'var(--space-4)' }}>
             <Field label="Change payment due date"><Input type="date" value={c.due || ''} onChange={e => setDue(e.target.value)} /></Field>
             <form onSubmit={pay} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-              <h4 className="ds-overline">Add partial payment</h4>
+              <h3 className="ds-overline">Add partial payment</h3>
               <Toolbar>
                 <Input type="date" name="date" defaultValue={t} aria-label="Payment date" />
                 <Input id="dash-pay-amount" ref={amt} type="number" step="any" name="amt" placeholder="Amount received" style={{ width: 150 }} />
@@ -102,7 +102,7 @@ export function CustomerStatement() {
           </div>
         </div>
         <div>
-          <h4 className="ds-overline" style={{ marginBottom: 'var(--space-2)' }}>Ledger</h4>
+          <h3 className="ds-overline" style={{ marginBottom: 'var(--space-2)' }}>Ledger</h3>
           <DataTable scroll rows={rows} rowKey={(r, i) => i} empty="No transactions yet" columns={[
             { key: 'd', header: 'Date' }, { key: 't', header: 'Details' },
             { key: 'dr', header: 'Debit', num: true, render: r => fm(r.dr) }, { key: 'cr', header: 'Credit', num: true, render: r => fm(r.cr) },

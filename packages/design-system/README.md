@@ -44,6 +44,24 @@ Themes are applied by `overridesToCss` in `src/theme.js`. Values are checked fir
 - Chart series colours are `--color-chart-1…8`. Users can override route colours in Settings, so charts take colours from config first.
 - The printed bill (`.sheet` in the app) is paper: it keeps a fixed light look in both themes on purpose.
 
+## Responsive and accessibility standards
+
+These are enforced by tests (`npm test`), not just documented.
+
+| Area | Standard | How it is met |
+|---|---|---|
+| Layout | No horizontal page scroll from 320px to 1920px; wide tables scroll inside their own box | Responsive grids, `DataTable` wrapper, breakpoints below |
+| Breakpoints | 600px phone · 860px menu becomes a strip · 1100px compact desktop | `responsive.css` and component media queries |
+| Touch (`pointer: coarse`) | Tap targets at least 44px; form text 16px (stops iOS zooming into fields) | `responsive.css` raises `--size-control-*` and nav height on touch devices |
+| Text size | Nothing below 12px; sizes, spacing and radii are `rem`, so they follow the user's browser font setting (WCAG 1.4.4) | `tokens.json` |
+| Contrast | Text 4.5 : 1 (AA), including hints, links and status text on cards, gradients and tints, light and dark | token tests in `tests/theme.test.js` |
+| Keyboard | Everything reachable and visible focus; skip link; tables that scroll are focusable; tabs use arrow keys; dialogs trap focus and return it | `Tabs`, `Modal`, `DataTable`, `.ds-skip` |
+| Structure | One `h1` per page, cards are `h2`, sub-sections `h3`; `header`, `nav`, `main` landmarks; unique page title per screen; table headers have `scope` | `PageHeader`, `Card`, `DataTable`, `App` |
+| Phones / iPad | Phones (≤600px): bottom menu bar, bottom-sheet dialogs, decimal keypad on number fields; iPad: top strip in portrait, side menu in landscape; no tap delay | `responsive.css`, `Input` |
+| Safe areas | Notches and rounded corners do not cover content | `env(safe-area-inset-*)` on the title band, menu strip and page |
+
+When you add a component: give it a visible name (text or `aria-label`), keep targets 44px on touch by using the shared control sizes, and use semantic tokens (never raw colours) so contrast tests keep covering it.
+
 ## Components
 
 ```jsx

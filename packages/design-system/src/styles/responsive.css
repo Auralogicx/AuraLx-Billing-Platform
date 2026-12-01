@@ -1,0 +1,43 @@
+/*
+ * Responsive and touch rules. Breakpoints used across the system:
+ *   600px  phone       (single column, compact paddings)
+ *   860px  small tablet (menu becomes a strip under the title band)
+ *   1100px compact desktop
+ * Touch devices (pointer: coarse) get 44px tap targets and 16px form text, which also stops iOS Safari zooming into fields.
+ */
+@media (pointer: coarse) {
+  :root {
+    --size-control-sm: 2.75rem; --size-control-md: 2.75rem; --size-control-lg: 3rem;
+    --component-nav-itemHeight: 2.75rem;
+  }
+  .ds-input, .ds-select, .ds-table td .ds-input, .ds-table td .ds-select, .sheet input, .sheet select, textarea { font-size: 16px; }
+  .ds-table td .ds-input, .ds-table td .ds-select { height: var(--size-control-md); }
+  .ds-seg__item { height: var(--size-control-md); }
+  .ds-tabs__item, .ds-collapsible__toggle, .ds-stat__more, .ds-stat__link { min-height: 2.75rem; }
+  .ds-modal__head .ds-btn { margin-left: auto; }
+}
+
+/* ---- Touch devices (iPhone, iPad, Android): no double-tap zoom delay, no grey tap flash, no pull-to-refresh bounce while working ---- */
+@media (pointer: coarse) {
+  html { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+  button, a, input, select, textarea, summary, [role="tab"], [role="button"] { touch-action: manipulation; }
+  button, .ds-nav-item, .ds-seg__item, .ds-tabs__item { -webkit-user-select: none; user-select: none; }
+}
+
+/* ---- Phones: the menu becomes a bottom bar within thumb reach (icon over label), dialogs become bottom sheets ---- */
+@media (max-width: 600px) {
+  .ds-sidebar { position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: var(--z-sticky); border-bottom: 0; border-top: 1px solid var(--component-sidebar-border);
+    padding: var(--space-1) max(var(--space-2), env(safe-area-inset-right, 0px)) calc(var(--space-1) + env(safe-area-inset-bottom, 0px)) max(var(--space-2), env(safe-area-inset-left, 0px)); gap: 2px; }
+  .ds-nav-item { flex-direction: column; justify-content: center; gap: 2px; flex: 0 0 auto; min-width: 4.5rem; min-height: 3.25rem; padding: var(--space-1) var(--space-2); font-size: var(--font-size-xs); line-height: 1.2; text-align: center; white-space: nowrap; }
+  .app-shell > .app-main { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
+  html { scroll-padding-bottom: 5rem; }
+  .ds-toasts { bottom: calc(5rem + env(safe-area-inset-bottom, 0px)); }
+  .ds-overlay { place-items: end center; padding: 0; }
+  .ds-modal { width: 100%; max-height: 88vh; border-radius: var(--component-modal-radius) var(--component-modal-radius) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+}
+
+/* ---- iPad: portrait gets two stat columns and comfortable gutters; landscape keeps the side menu ---- */
+@media (min-width: 601px) and (max-width: 1100px) and (pointer: coarse) {
+  .app-main { padding-inline: max(var(--space-5), env(safe-area-inset-left, 0px)) max(var(--space-5), env(safe-area-inset-right, 0px)); }
+  .ds-card { padding: var(--space-4); }
+}

@@ -1,30 +1,39 @@
 /* Dashboard sales chart (v8 bars, legend, chartMeta, cnt). Inline SVG, one shared y-scale. */
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Badge, Card, Segmented, Select } from '@auralx/design-system';
-import { series, segKeys, ma3, trend, chartCfg, routeColor, routeLabel, UNITS, fm2 } from '../domain/index.js';
+import { series, segKeys, ma3, trend, chartCfg, routeColor, routeLabel, UNITS, fm, fm2 } from '../domain/index.js';
 import { useStore } from '../data/store.js';
 
-const useNarrow = () => {
-  const [n, setN] = useState(() => innerWidth < 600);
-  useEffect(() => { const f = () => setN(innerWidth < 600); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
-  return n;
+/** Width of an element in CSS px, kept up to date. The chart is drawn at this width so its text is never scaled down. */
+const useWidth = () => {
+  const ref = useRef(), [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    const read = () => setW(Math.round(el.getBoundingClientRect().width));
+    read();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(read) : null;
+    ro && ro.observe(el);
+    addEventListener('resize', read);
+    return () => { ro && ro.disconnect(); removeEventListener('resize', read); };
+  }, []);
+  return [ref, w];
 };
 
-function Bars({ o, mode, narrow }) {
+function Bars({ o, mode, W }) {
   const { D } = useStore();
-  const n = o.length, w = 600 / n, rm = mode == 'route', ks = segKeys(D, o), f = chartCfg(D.cfg);
+  const n = o.length, w = W / n, rm = mode == 'route', ks = segKeys(D, o), f = chartCfg(D.cfg);
   const mt = ma3(o.map(x => x.s)), mk = ks.map(k => ma3(o.map(x => x.br[k] || 0)));
   const mx = Math.max(1, ...(rm ? [...o.flatMap(x => ks.map(k => x.br[k] || 0)), ...mk.flat()] : o.map(x => x.s)));
-  const B0 = 170, MH = 115, py = v => B0 - v / mx * MH, px = i => i * w + w / 2, st = Math.max(1, Math.ceil(n / (narrow ? 6 : 14)));
+  const B0 = 186, MH = 110, py = v => B0 - v / mx * MH, px = i => i * w + w / 2, st = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(W / 64))));   // about one label per 64px
   const col = k => routeColor(D.cfg, k);
-  const lab = (x, i) => (n - 1 - i) % st ? null : <text x={px(i)} y={B0 + 16} fontSize="10" textAnchor="middle" fill="var(--color-text-secondary)">{x.l}</text>;
+  const lab = (x, i) => (n - 1 - i) % st ? null : <text x={px(i)} y={B0 + 17} fontSize="12" textAnchor="middle" fill="var(--color-text-secondary)">{x.l}</text>;
   const amt = (v, x0, y0, rot) => v > 0 && (rot
-    ? <text transform={`translate(${x0 + 3} ${y0 - 4}) rotate(-90)`} fontSize="8.5" fill="var(--color-text-primary)" stroke="var(--color-bg-surface)" strokeWidth="2.5" paintOrder="stroke">{fm2(v)}</text>
-    : <text x={x0} y={y0 - 4} fontSize="9" textAnchor="middle" fill="var(--color-text-primary)" stroke="var(--color-bg-surface)" strokeWidth="3" paintOrder="stroke">{fm2(v)}</text>);
+    ? <text transform={`translate(${x0 + 3} ${y0 - 4}) rotate(-90)`} fontSize="12" fill="var(--color-text-primary)" stroke="var(--color-bg-surface)" strokeWidth="3" paintOrder="stroke">{fm(v)}</text>
+    : <text x={x0} y={y0 - 4} fontSize="12" textAnchor="middle" fill="var(--color-text-primary)" stroke="var(--color-bg-surface)" strokeWidth="3" paintOrder="stroke">{fm(v)}</text>);
 
   return (
-    <svg viewBox="0 0 600 194" role="img" aria-label="Sales chart">
-      {[0, .5, 1].map(q => <line key={q} x1="0" x2="600" y1={B0 - MH * q} y2={B0 - MH * q} stroke="var(--color-border)" strokeDasharray="3 4" />)}
+    <svg viewBox={`0 0 ${W} 212`} width={W} height="212" role="img" aria-label="Sales chart">
+      {[0, .5, 1].map(q => <line key={q} x1="0" x2={W} y1={B0 - MH * q} y2={B0 - MH * q} stroke="var(--color-border)" strokeDasharray="3 4" />)}
       {o.map((x, i) => {
         if (rm) {
           const bw = (w - 8) / Math.max(ks.length, 1);
@@ -45,7 +54,7 @@ function Bars({ o, mode, narrow }) {
         });
         return <g key={i}>{segs}
           <rect x={i * w + 5} y={B0 - MH} width={w - 10} height={MH} fill="transparent"><title>{`${x.l}: sales ₹${fm2(x.s)} · received with bills ₹${fm2(x.recv)} · credit ₹${fm2(x.credit)} · total collected incl. old balances ₹${fm2(x.coll)}`}</title></rect>
-          {lab(x, i)}{amt(x.s, px(i), y0, w < 62)}</g>;
+          {lab(x, i)}{amt(x.s, px(i), y0, w < 80)}</g>;
       })}
       {rm ? ks.map((k, j) => <polyline key={k} points={mk[j].map((v, i) => px(i) + ',' + py(v)).join(' ')} fill="none" stroke={col(k)} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />)
         : <>
@@ -65,7 +74,7 @@ function Legend({ o, mode, unit }) {
       <div><b>{name}</b>{lines.map((l, i) => <small key={i}>{l}</small>)}</div>
     </div>
   );
-  const head = <h4 className="ds-overline" style={{ marginBottom: 'var(--space-2)' }}>{mode == 'route' ? 'Routes' : 'Collection'} · last {o.length} {unit}</h4>;
+  const head = <h3 className="ds-overline" style={{ marginBottom: 'var(--space-2)' }}>{mode == 'route' ? 'Routes' : 'Collection'} · last {o.length} {unit}</h3>;
   if (mode == 'route') return <>{head}
     {ks.map(k => {
       const s = sum(x => x.br[k] || 0), c = sum(x => Math.min(Math.max(x.bc[k] || 0, 0), Math.max(x.br[k] || 0, 0)));
@@ -86,7 +95,7 @@ export function SalesChart({ section }) {
   const { D, commit } = useStore();
   const [ch, setCh] = useState('d');
   const [mode, setMode] = useState('route');
-  const narrow = useNarrow();
+  const [plot, plotW] = useWidth();
   const o = series(D, ch), unit = UNITS[ch], cur = chartCfg(D.cfg)[unit];
   const counts = [...new Set([...({ d: [7, 14, 21, 30, 45, 60], w: [4, 8, 12, 26], m: [3, 6, 12] }[ch]), cur])].sort((a, b) => a - b);
   const t = trend(o), per = { d: 'day', w: 'week', m: 'month' }[ch];
@@ -103,8 +112,8 @@ export function SalesChart({ section }) {
         {t.prev > 0 && <span className="app-hint">Latest vs previous: <b className={t.last >= t.prev ? 'ds-text-success' : 'ds-text-danger'}>{t.last >= t.prev ? '+' : ''}{Math.round((t.last - t.prev) / t.prev * 100)}%</b></span>}
       </div>
       <div className="chart">
-        <div className="chart__plot"><Bars o={o} mode={mode} narrow={narrow} /></div>
-        <aside className="chart__legend"><Legend o={o} mode={mode} unit={unit} /></aside>
+        <div className="chart__plot" ref={plot}><Bars o={o} mode={mode} W={Math.max(260, plotW || 600)} /></div>
+        <div className="chart__legend"><Legend o={o} mode={mode} unit={unit} /></div>
       </div>
     </Card>
   );

@@ -33,3 +33,13 @@ Split by business area. Each service owns its data and exposes plain REST resour
 Rules for every service: plural nouns, standard verbs (`GET` read, `POST` create, `PUT` replace, `PATCH` partial update, `DELETE` remove), `201` with a `Location` header on create, RFC 7807 problem details for errors, `?from=&to=&page=&pageSize=` for lists, and amounts as decimals rounded to 2 places.
 
 Server-side rules must match `apps/web/src/domain/*` exactly. That covers carried-forward balances (`shiftLater`), the payment cap, the Sales Person edit window, reconciliation tolerances and the last-Super-Admin guard. The domain tests and `tests/baseline.json` define the expected numbers, so port them as the service's test suite. Also: PINs must be hashed on the server. v8 stored them in plain text.
+
+## Trips, advances and wastage (v9.11)
+- A trip (`/api/v1/trips`) is `{ vtype, vno, driver, sales, helpers: string[], dep, arr, cash, fuel, toll, load, bata, food, misc, comments, advs: [{ emp, amt, at, note }], dir: "in"|"out", link }`. `link` is the inward entry or outward entry id. Balance = `cash − (fuel + toll + load + bata + food + misc)`.
+- `POST /api/v1/outward` takes the trip in the same body (`trip`) and returns the entry with its linked trip. Deleting an entry deletes its trip.
+- `GET /api/v1/inward` and `GET /api/v1/outward` accept `from`, `to` (YYYY-MM-DD) and `route` query parameters.
+- Salary: `POST /api/v1/employees/{id}/salary/{YYYY-MM}` with optional `{ recover }` records the advance recovery (at most the advance balance and the monthly salary); `DELETE` on the same URL undoes it. The unrecovered advance balance carries to the next month.
+- Bill rows have an optional `wst` (wastage kg). The outward reconciliation uses damage + wastage of the linked bills.
+
+## Formulas (v9.16)
+- `GET /api/v1/settings/formulas` returns `{ id: expression }` for the formulas that differ from the defaults; `PUT /api/v1/settings/formulas/{id}` with `{ expression }` saves one (400 with a reason when invalid); `DELETE` restores the default. Ids and variables are listed in the client's `FORMULAS` registry (`stock.available`, `inward.total`, `inward.balance`, `supplier.payable`, `trip.expense`, `trip.balance`, `outward.damage`, `outward.expectedCrates`, `outward.expectedWeight`, `outward.expectedCash`, `payroll.recover`, `payroll.net`, `customer.balance`). Expressions: numbers, the formula's variables, + - * / ( ), min, max, abs. The service must evaluate with the same safe parser (no eval).

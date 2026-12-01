@@ -4,7 +4,8 @@ import { Icon } from './Icon.jsx';
 const cx = (...a) => a.filter(Boolean).join(' ');
 
 export const Input = forwardRef(function Input({ invalid, className, ...rest }, ref) {
-  return <input ref={ref} className={cx('ds-input', invalid && 'ds-input--invalid', className)} {...rest} />;
+  // number fields open the decimal keypad on iPhone, iPad and Android
+  return <input ref={ref} className={cx('ds-input', invalid && 'ds-input--invalid', className)} {...(rest.type == 'number' && rest.inputMode === undefined ? { inputMode: 'decimal' } : null)} {...rest} />;
 });
 
 /** options: [{ value, label }] or plain strings. placeholder adds an empty first option. */

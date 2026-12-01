@@ -100,10 +100,16 @@ export function App() {
   const navCurrent = view == 'rep' ? 'dash' : view == 'reg' && full ? 'stock' : view;
   const Page = PAGES[view] || Dashboard;
   const title = view == 'rep' ? reportTitle(route.sub) : view == 'ds' ? 'Theme Studio' : L(view);
+  const docTitle = (locked ? 'Sign in' : title) + ' · ' + co.name;
   const sub = view == 'rep' ? (route.sub == 'out' ? 'Customers who still owe money' : VIEWS.rep.sub) : VIEWS[view].sub;
+
+  // Each screen gets its own page title (also what a screen reader announces on navigation).
+  useEffect(() => { document.title = docTitle; }, [docTitle]);
 
   return (
     <AppContext.Provider value={ctx}>
+      <button type="button" className="ds-skip np" onClick={() => document.getElementById('main')?.focus()}>Skip to main content</button>
+      <div className="ds-sr" role="status" aria-live="polite">{locked ? '' : title}</div>
       <Topbar logo={logo} name={co.name} subtitle={co.sub || 'Billing & stock management'}>
         {!locked && menu.includes('bill') && view != 'bill' &&
           <Button variant="primary" icon="plus" className="ds-hide-sm" onClick={() => go('bill')}>{L('bill')}</Button>}
@@ -114,11 +120,11 @@ export function App() {
           <Button icon="logout" label={L('logout')} onClick={signOut} />
         </>}
       </Topbar>
-      {locked ? <main className="app-main app-main--center"><Login onSignIn={signIn} /></main> : (
+      {locked ? <main className="app-main app-main--center" id="main" tabIndex={-1}><Login onSignIn={signIn} /></main> : (
         <div className="app-shell">
           <Sidebar groups={groups} current={navCurrent} onNavigate={k => go(k)}
             footer={<>Data saved {store.adapter.live ? 'to the server' : 'in this browser'}</>} />
-          <main className="app-main" id="main">
+          <main className="app-main" id="main" tabIndex={-1}>
             <div className="np"><PageHeader title={title} subtitle={sub} aside={longDate()} /></div>
             <Page key={view} />
           </main>

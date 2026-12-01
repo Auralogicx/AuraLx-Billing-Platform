@@ -156,8 +156,9 @@ test('outward recon(): matched, crate mismatch, weight tolerance, cash', () => {
 
 test('outward approve flow: validation, numbering, mismatch needs comment, reopen', () => {
   const D = fresh();
-  assert.match(dm.addOutward(D, null, { date: today, name: 'Banana' }).error, /vehicle/);
-  const { entry: o } = dm.addOutward(D, null, { date: today, name: 'Banana', vno: 'ka02', sales: 'Ram', lc: '10' });
+  assert.match(dm.addOutward(D, null, { date: today, name: 'Banana', lc: '10' }).error, /vehicle/);
+  const { entry: o } = dm.addOutward(D, null, { date: today, name: 'Banana', lc: '10' }, dm.tripFromForm('out', { vno: 'ka02', sales: 'Ram', cash: '500' }));
+  assert.equal(D.trip[0].link, o.id, 'trip linked to the entry'); assert.equal(o.sales, 'Ram');
   assert.deepEqual([o.no, o.vno], ['OUT-001', 'KA02']);
   assert.equal(dm.nextOutNo(D), 'OUT-002');
   assert.match(dm.approveOutward(D, null, o.id, '').error, /returns first/);
@@ -308,4 +309,133 @@ test('golden baseline matches tests/baseline.json from v8', () => {
   }));
   const want = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../tests/baseline.json', import.meta.url)), 'utf8'));
   assert.deepEqual(got, want);
+});
+
+test('trip: expenses are deducted from the trip cash; advances listed separately', () => {
+  const t = dm.tripFromForm('in', { vno: 'ka05ab1', driver: 'Dan', sales: 'Ram', helpers: ['Hari', ' ', 'Jo'], cash: '3000', fuel: '1200', toll: '300', load: '400', bata: '500', food: '200', misc: '100',
+    advs: [{ emp: 'Dan', amt: '500', at: '2026-12-01T08:00' }, { emp: '', amt: '50' }, { emp: 'Hari', amt: '0' }] });
+  assert.equal(t.vno, 'KA05AB1'); assert.deepEqual(dm.tripHelpers(t), ['Hari', 'Jo']); assert.equal(t.advs.length, 1, 'rows without employee or amount dropped');
+  near(dm.tripExpense(t), 2700, 'expense'); near(dm.tripBalance(t), 300, 'balance +'); near(dm.tripAdvances(t), 500, 'advances');
+  const s = dm.tripSummary(t); assert.equal(s.status, 'unspent'); assert.equal(s.lines.length, 6);
+  t.cash = 2000; near(dm.tripBalance(t), -700, 'overspent is negative'); assert.equal(dm.tripSummary(t).status, 'overspent');
+  assert.deepEqual(dm.tripPeople(t), ['Dan', 'Ram', 'Hari', 'Jo']);
+  assert.equal(dm.tripFromForm('in', {}), null);
+});
+
+test('payroll: advances carry over until recovered from salary on pay day', () => {
+  const D = fresh(), e = { id: 'e1', name: 'Dan', role: 'Driver', monthly: 10000 }; D.emp.push(e);
+  D.trip.push({ id: 't1', dir: 'in', date: '2026-10-05', dep: '2026-10-05T06:00', driver: 'Dan', advs: [{ emp: 'dan', amt: 4000, at: '2026-10-05T07:00' }] });
+  dm.addAdvance(D, 'e1', { date: '2026-10-20', amt: '9000', note: 'cash' });
+  let a = dm.advanceAccount(D, e, '2026-10'); near(a.due, 13000); near(a.deduction, 10000, 'salary covers at most its amount'); near(a.closing, 3000);
+  near(dm.netPay(D, e, '2026-10'), 0);
+  assert.match(dm.paySalary(D, 'e1', '2026-10', 14000).error, /more than/);
+  assert.ok(dm.paySalary(D, 'e1', '2026-10', 6000).ok);
+  assert.match(dm.paySalary(D, 'e1', '2026-10').error, /already paid/);
+  a = dm.advanceAccount(D, e, '2026-10'); assert.ok(a.paid); near(a.deduction, 6000); near(a.closing, 7000); near(dm.netPay(D, e, '2026-10'), 4000);
+  dm.addAdvance(D, 'e1', { date: '2026-11-03', amt: '1000' });
+  a = dm.advanceAccount(D, e, '2026-11'); near(a.opening, 7000, 'balance carried'); near(a.added, 1000); near(a.due, 8000); near(a.deduction, 8000);
+  assert.ok(dm.paySalary(D, 'e1', '2026-11').ok); near(dm.advanceAccount(D, e, '2026-11').closing, 0);
+  assert.equal(dm.employeeAdvances(D, e, '2026-11').length, 1, 'recoveries are not listed as advances');
+  assert.ok(dm.undoSalary(D, 'e1', '2026-11').ok); assert.ok(!dm.advanceAccount(D, e, '2026-11').paid);
+});
+
+test('bill wastage: new bill rows start without an item; wastage adds to outward damage', () => {
+  const D = fresh(); assert.ok(D.cfg.cols.some(c => c.id == 'wst'), 'default layout has the wastage column');
+  assert.ok(dm.newBill(D).rows.every(r => r.item === ''), 'item starts empty');
+  const old = dm.defCfg(); old.cols = old.cols.filter(c => c.id != 'wst'); assert.ok(dm.mig(old)); assert.deepEqual(old.cols.map(c => c.id).slice(3, 6), ['lw', 'nw', 'wst'], 'migration inserts it after Net Wt');
+  const { entry: o } = dm.addOutward(D, null, { date: today, name: 'Banana', lc: '10', lg: '300' }, dm.tripFromForm('out', { vno: 'KA1' }));
+  Object.assign(o, { rc: 2, rg: 50, dmg: 3, rdone: true });
+  const c = D.cust[0], B = dm.newBill(D); B.cust = c.id; B.out = o.id; B.rows = [{ item: 'p1', cr: 5, gw: 120, rt: 10, wst: 4 }, { item: 'p1', cr: 2, gw: 50, rt: 10, wst: 1.5 }]; dm.calc(D, B);
+  assert.ok(dm.saveBill(D, null, B).ok);
+  const r = dm.recon(D, o); near(r.wst, 5.5, 'wastage from bills'); near(r.dmgTotal, 8.5, 'damage + wastage'); near(r.exG, 241.5, 'expected sold uses the total damage');
+});
+
+test('registers: inward and outward filter by date range and route', () => {
+  const D = fresh();
+  D.inw.push({ id: 'a', date: '2026-11-01', kg: 1, route: 'r1' }, { id: 'b', date: '2026-11-10', kg: 1, route: 'r2' }, { id: 'c', date: '2026-11-20', kg: 1, route: 'r1' });
+  assert.deepEqual(dm.inwardRows(D, { from: '2026-11-05', to: '2026-11-25' }).map(i => i.id), ['c', 'b']);
+  assert.deepEqual(dm.inwardRows(D, { route: 'r1' }).map(i => i.id), ['c', 'a']);
+  D.out.push({ id: 'x', no: 'OUT-001', date: '2026-11-01', route: 'r1', lc: 1 }, { id: 'y', no: 'OUT-002', date: '2026-11-10', route: 'r2', lc: 1 });
+  assert.deepEqual(dm.outwardRows(D, { from: '2026-11-05' }).map(x => x.o.id), ['y']);
+  assert.deepEqual(dm.outwardRows(D, { route: 'r1', to: '2026-11-30' }).map(x => x.o.id), ['x']);
+  D.trip.push({ id: 't', link: 'x' }); dm.deleteOutward(D, 'x'); assert.equal(D.trip.length, 0, 'linked trip removed with the entry');
+});
+
+test('inventorySummary: stock on hand, month movement vs last month, payables, alerts', () => {
+  const D = fresh(), now = new Date(2026, 11, 15), c = D.cust[0];
+  D.prod.push({ id: 'p2', name: 'Papaya', type: '' });
+  D.sup.push({ id: 's1', name: 'Ravi' });
+  D.inw.push({ id: 'i1', date: '2026-12-02', prod: 'p1', kg: 1000, cr: 40, sup: 's1', total: 10000, paid: 4000 }, { id: 'i2', date: '2026-11-05', prod: 'p1', kg: 500, cr: 20, sup: 's1', total: 5000, paid: 5000 });
+  const mk = (id, date, nw, wst) => ({ id, no: id, date, cust: c.id, out: 'store', rows: [{ item: 'p1', nw, cr: 1, wst }], f: {}, kg: nw, cr: 1 });
+  D.bills.push(mk('b1', '2026-12-03', 300, 5), mk('b2', '2026-11-04', 100, 0), mk('b3', '2026-12-04', 50, 2));
+  D.bills.push({ ...mk('b4', '2026-12-04', 20, 0), rows: [{ item: 'p2', nw: 20, cr: 1 }] });
+  const v = dm.inventorySummary(D, now);
+  near(v.onHand, 1030, 'on hand');   // p1 1500-450 = 1050, p2 -20
+  const p1 = v.products.find(x => x.p.id == 'p1'), p2 = v.products.find(x => x.p.id == 'p2');
+  near(p1.avail, 1050); near(p2.avail, -20); assert.deepEqual(v.negative.map(x => x.p.id), ['p2']);
+  near(v.month.in.kg, 1000); near(v.prev.in.kg, 500); near(v.month.out, 370); near(v.prev.out, 100); near(v.month.waste, 7);
+  near(v.payable, 6000); assert.equal(v.payables[0].s.name, 'Ravi');
+  assert.equal(v.movement.length, 14); assert.equal(v.movement.at(-1).d, '2026-12-15');
+});
+
+test('stockByType: totals per product type, alert thresholds, worst first', () => {
+  const D = fresh();
+  D.prod.length = 0;
+  D.prod.push({ id: 'a', name: 'Small', type: 'Banana', low: 100 }, { id: 'b', name: 'Big', type: 'Banana', low: 50 }, { id: 'c', name: 'Red', type: 'Papaya' }, { id: 'd', name: 'Misc' }, { id: 'e', name: 'Gone', type: 'Mango', low: 10 });
+  D.inw.push({ id: 'i1', date: today, prod: 'a', kg: 300 }, { id: 'i2', date: today, prod: 'b', kg: 400 }, { id: 'i3', date: today, prod: 'c', kg: 90 }, { id: 'i4', date: today, prod: 'd', kg: 10 }, { id: 'i5', date: today, prod: 'e', kg: 20 });
+  const cust = D.cust[0], sell = (item, nw) => D.bills.push({ id: 'b' + item, no: item, date: today, cust: cust.id, out: 'store', rows: [{ item, nw, cr: 1 }], f: {}, kg: nw, cr: 1 });
+  sell('a', 250); sell('e', 20);
+  const t = dm.stockByType(D), by = k => t.find(x => x.type == k);
+  assert.deepEqual(t.map(x => x.type), ['Mango', 'Banana', 'Other', 'Papaya'], 'out of stock first, then low, then ok by name');
+  near(by('Banana').avail, 450); assert.equal(by('Banana').status, 'low', 'Small has 50 left, below its alert of 100, although the type total is 450');
+  assert.deepEqual(by('Banana').attention.map(x => x.p.id), ['a']);
+  assert.equal(by('Mango').status, 'out'); assert.equal(by('Papaya').status, 'ok'); assert.equal(by('Other').status, 'ok', 'no threshold, no alert');
+  D.prod[0].low = 0; D.prod[1].low = 500; assert.equal(dm.stockByType(D).find(x => x.type == 'Banana').status, 'low', 'type total 450 is below the sum of its thresholds');
+  const v = dm.inventorySummary(D); assert.equal(v.lowProducts.length, 1, 'Big (400 left? no: 400 < 500) is low'); assert.ok(!('crates' in v) && !('outward' in v));
+});
+
+test('typeBreakdown: month inward, outward and supplier payable per product type', () => {
+  const D = fresh(), c = D.cust[0], m = today.slice(0, 8);
+  D.prod.length = 0; D.prod.push({ id: 'a', name: 'Small', type: 'Banana' }, { id: 'b', name: 'Red', type: 'Papaya' }, { id: 'z', name: 'Misc' });
+  D.sup.push({ id: 's1', name: 'Ravi' }, { id: 's2', name: 'Sam' });
+  D.inw.push({ id: 'i1', date: today, prod: 'a', kg: 100, cr: 4, sup: 's1', total: 3000, paid: 1000 }, { id: 'i2', date: today, prod: 'b', kg: 50, cr: 2, sup: 's1', total: 1000, paid: 0 },
+    { id: 'i3', date: today, prod: 'a', kg: 10, cr: 1, sup: 's2', total: 500, paid: 500 });
+  D.spay.push({ id: 'p1', date: today, sup: 's1', amt: 1500 });                       // Ravi owes 2000 + 1000 - 1500 = 1500, shared 2000 : 1000
+  D.bills.push({ id: 'b1', no: '1', date: today, cust: c.id, out: 'store', rows: [{ item: 'a', nw: 40, wst: 3 }, { item: 'b', nw: 5 }], f: {}, kg: 45, cr: 1 });
+  const t = dm.typeBreakdown(D), by = (L, k) => L.find(x => x.type == k);
+  assert.deepEqual(t.types.sort(), ['Banana', 'Other', 'Papaya'], 'every type listed in every tile');
+  near(by(t.inward, 'Banana').kg, 110); near(by(t.inward, 'Banana').amt, 3500); near(by(t.inward, 'Papaya').cr, 2); near(by(t.inward, 'Other').kg, 0);
+  near(by(t.outward, 'Banana').kg, 40); near(by(t.outward, 'Banana').waste, 3); near(by(t.outward, 'Papaya').kg, 5);
+  near(by(t.payable, 'Banana').amt, 1000); near(by(t.payable, 'Papaya').amt, 500);
+  near(t.payable.reduce((a, x) => a + x.amt, 0), dm.totalPayable(D), 'types add up to the total payable');
+});
+
+test('formulas: validation, min/max/abs, invalid falls back to the default, reset', () => {
+  const ids = ['a', 'b'];
+  for (const ok of ['a+b', 'a*(b-1)', 'min(a,b)', 'max(a, b)*2', 'abs(a-b)', '-a+3.5']) assert.equal(dm.validateFormula(ok, ids), null, ok);
+  for (const [bad, re] of [['', /Enter/], ['a+c', /Unknown name "c"/], ['a b', /operator/], ['(a+b', /Missing "\)"/], ['a+b)', /Unmatched/], ['a+', /ends with/], ['foo(a)', /not a function/], ['a;b', /Use only/], ['a**b', /Missing a value/], ['a+()', /Missing a value/]])
+    assert.match(dm.validateFormula(bad, ids) || 'OK', re, bad);
+  assert.equal(dm.ev('min(a,b)+max(a,b)+abs(a-b)', { a: 3, b: 10 }, () => 0), 3 + 10 + 7);
+  const D = fresh(), id = 'trip.expense', t = { fuel: 100, toll: 50, misc: 20 };
+  near(dm.tripExpense(t, D.cfg), 170, 'default');
+  assert.ok(dm.setFormula(D.cfg, id, 'fuel+toll').ok); near(dm.tripExpense(t, D.cfg), 150, 'override applies'); assert.ok(dm.isCustomFormula(D.cfg, id));
+  assert.match(dm.setFormula(D.cfg, id, 'fuel+oops').error, /Unknown name/); assert.equal(D.cfg.formulas[id], 'fuel+toll', 'a bad edit is not saved');
+  D.cfg.formulas[id] = 'fuel+oops'; near(dm.tripExpense(t, D.cfg), 170, 'an invalid saved formula falls back to the default');
+  dm.setFormula(D.cfg, id, 'fuel + toll + load + bata + food + misc'); assert.ok(!D.cfg.formulas[id], 'same as the default clears the override');
+  dm.setFormula(D.cfg, id, 'fuel'); dm.resetFormula(D.cfg, id); near(dm.tripExpense(t, D.cfg), 170, 'reset');
+  assert.match(dm.setFormula(D.cfg, 'nope', '1').error, /Unknown/);
+});
+
+test('formulas: stock, purchase, customer balance, payroll and outward use the configured formula', () => {
+  const D = fresh(), c = D.cust[0];
+  D.inw.push({ id: 'i1', date: today, prod: 'p1', kg: 100 }); D.bills.push({ id: 'b1', no: '1', date: today, cust: c.id, out: 'store', rows: [{ item: 'p1', nw: 30 }], f: {}, kg: 30, cr: 1, billed: 600, paid: 200 });
+  near(dm.stk(D, 'p1'), 70); dm.setFormula(D.cfg, 'stock.available', 'inward-sold-5'); near(dm.stk(D, 'p1'), 65, 'safety stock held back');
+  near(dm.purchaseTotal(D, 10, 12), 120); dm.setFormula(D.cfg, 'inward.total', 'kg*rate*1.05'); near(dm.purchaseTotal(D, 10, 12), 126);
+  near(dm.bal(D, c), 400); dm.setFormula(D.cfg, 'customer.balance', 'open+billed-paid-payments+10'); near(dm.bal(D, c), 410);
+  const e = { id: 'e1', name: 'Dan', role: 'Driver', monthly: 10000 }; D.emp.push(e); dm.addAdvance(D, 'e1', { date: today.slice(0, 7) + '-02', amt: '12000' });
+  const m = today.slice(0, 7); near(dm.advanceAccount(D, e, m).deduction, 10000);
+  dm.setFormula(D.cfg, 'payroll.recover', 'min(due, salary/2)'); near(dm.advanceAccount(D, e, m).deduction, 5000, 'recover at most half the salary'); near(dm.netPay(D, e, m), 5000);
+  const { entry: o } = dm.addOutward(D, null, { date: today, name: 'Banana', lc: '10', lg: '300' }, dm.tripFromForm('out', { vno: 'K1' })); Object.assign(o, { rc: 2, rg: 50, dmg: 3, rdone: true });
+  near(dm.recon(D, o).exG, 247); dm.setFormula(D.cfg, 'outward.expectedWeight', 'lg-rg-damage*2'); near(dm.recon(D, o).exG, 244, 'damage counted twice');
+  near(dm.tripBalance({ cash: 1000, fuel: 300 }, D.cfg), 700); dm.setFormula(D.cfg, 'trip.balance', 'cash-expense-advances'); near(dm.tripBalance({ cash: 1000, fuel: 300, advs: [{ amt: 100 }] }, D.cfg), 600);
 });

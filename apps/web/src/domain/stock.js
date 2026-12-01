@@ -1,19 +1,25 @@
 /* Stock, products, inward purchases, suppliers (v8 stk, sold, pin, sbal, fp, addI, addSP, sOut). */
 import { uid, r2, fm, sum } from './format.js';
 import { crOut } from './customers.js';
+import { calcFormula } from './formulas.js';
 
 export const stockIn = (D, p) => D.inw.filter(i => i.prod == p).reduce((a, i) => a + (+i.kg || 0), 0);
 export const sold = (D, p) => D.bills.reduce((a, b) => a + b.rows.filter(r => r.item == p).reduce((x, r) => x + (+r.nw || 0), 0), 0);
 /** Available kg = Σ inward kg − Σ sold net weight. */
-export const stk = (D, p) => stockIn(D, p) - sold(D, p);
+export const stk = (D, p) => calcFormula(D.cfg, 'stock.available', { inward: stockIn(D, p), sold: sold(D, p) });
 
 export const prodName = (D, id) => { const p = D.prod.find(p => p.id == id); return p ? p.name + (p.type ? ' (' + p.type + ')' : '') : ''; };
 export const productOptions = D => D.prod.map(p => ({ value: p.id, label: p.name + (p.type ? ' (' + p.type + ')' : '') }));
 export const productTypes = D => [...new Set(['Banana', 'Papaya', ...D.prod.map(p => p.type).filter(Boolean)])];
 
 /** Supplier payable = Σ(purchase − paid at purchase) − Σ later payments. */
-export const sbal = (D, s) => D.inw.filter(i => i.sup == s.id).reduce((a, i) => a + (+i.total || 0) - (+i.paid || 0), 0)
-  - D.spay.filter(p => p.sup == s.id).reduce((a, p) => a + (+p.amt || 0), 0);
+export const sbal = (D, s) => {
+  const L = D.inw.filter(i => i.sup == s.id);
+  return calcFormula(D.cfg, 'supplier.payable', { total: L.reduce((a, i) => a + (+i.total || 0), 0), paid: L.reduce((a, i) => a + (+i.paid || 0), 0), payments: D.spay.filter(p => p.sup == s.id).reduce((a, p) => a + (+p.amt || 0), 0) });
+};
+/** Purchase total and balance for one inward entry (formulas inward.total and inward.balance). */
+export const purchaseTotal = (D, kg, rate) => calcFormula(D.cfg, 'inward.total', { kg: +kg || 0, rate: +rate || 0 });
+export const purchaseBalance = (D, total, paid) => calcFormula(D.cfg, 'inward.balance', { total: +total || 0, paid: +paid || 0 });
 
 export const emptyCratesInStore = D => sum(D.inw, i => +i.cr || 0) - crOut(D);
 export const totalPayable = D => sum(D.sup, s => sbal(D, s));
@@ -46,12 +52,17 @@ export function addInward(D, f, trip) {
   let s = D.sup.find(s => s.name.toLowerCase() == sn.toLowerCase());
   if (!s) D.sup.push(s = { id: uid(), name: sn });
   s.phone = f.phone || s.phone || ''; s.addr = f.addr || s.addr || '';
-  const r = +f.rate || 0, t = r2(k * r), pd = +f.paid || 0;
+  const r = +f.rate || 0, t = purchaseTotal(D, k, r), pd = +f.paid || 0;
   const rec = { id: uid(), date: f.date, prod: p.id, kg: k, cr: +f.crates || 0, sup: s.id, rate: r, total: t, paid: pd, route: f.route || '' };
   D.inw.push(rec);
   if (trip) { trip.link = rec.id; D.trip.push(trip); }
   return { ok: true, keys: ['prod', 'sup', 'inw', 'trip'], supplier: s.id, message: 'Inward stock saved' };
 }
+
+/** Inward register rows, newest first, filtered by date range and route. */
+export const inwardRows = (D, { from, to, route } = {}) => D.inw
+  .filter(i => (!from || i.date >= from) && (!to || i.date <= to) && (!route || i.route == route))
+  .sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
 
 export function deleteInward(D, id) {
   D.inw = D.inw.filter(x => x.id != id);

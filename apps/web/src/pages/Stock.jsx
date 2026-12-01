@@ -1,14 +1,14 @@
 /* Stock (v8 stock, sOv, sIn, sOut, outTrip): overview, inward purchases + suppliers, outward sales. */
 import { useRef, useState } from 'react';
-import { Card, DataTable, Button, ConfirmButton, Tabs, Grid, TextField, Field, Select, Input, CommitInput, Toolbar, Badge } from '@auralx/design-system';
+import { Card, DataTable, Button, ConfirmButton, Tabs, TabPanel, Grid, TextField, Field, Select, Input, CommitInput, Toolbar, Badge } from '@auralx/design-system';
 import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
 import {
   stockIn, sold, stk, sbal, addProduct, addInward, deleteInward, addSupplierPayment, supplierLedger, salesLines, salesByProduct, stockLedger,
-  emptyCratesInStore, totalPayable, productTypes, productOptions, prodName, routeName, addTrip, tripFromForm, byNewest, custName, fm, ld, r2,
+  emptyCratesInStore, totalPayable, purchaseTotal, purchaseBalance, productTypes, productOptions, prodName, routeName, tripFromForm, blankTrip, inwardRows, custName, fm, ld, r2,
 } from '../domain/index.js';
 import { formValues } from '../components/common.jsx';
-import { TripFields, tripValues, TripTable, tripColumns, ProductDatalists } from '../components/Trips.jsx';
+import { TripFields, TripTable, tripColumns, ProductDatalists } from '../components/Trips.jsx';
 import { OutwardRegister } from './OutwardRegister.jsx';
 
 const TABS = [{ value: 'overview', label: 'Overview' }, { value: 'inward', label: 'Inward stock' }, { value: 'outward', label: 'Outward (sales) stock' }];
@@ -29,9 +29,10 @@ function Overview() {
       <DataTable rows={D.prod} columns={[
         { key: 'type', header: 'Product type', render: p => <CommitInput list="dl-ptype" aria-label="Product type" value={p.type || ''} onCommit={edit(p, 'type')} /> },
         { key: 'name', header: 'Product name', render: p => <CommitInput aria-label="Product name" value={p.name} onCommit={edit(p, 'name')} /> },
+        { key: 'low', header: 'Alert below kg', render: p => <CommitInput type="number" min="0" step="any" aria-label={`Low-stock alert for ${p.name}`} placeholder="Not set" value={p.low || ''} onCommit={v => { p.low = Math.max(0, +v || 0); commit(['prod']); }} /> },
         { key: 'in', header: 'Inward kg', num: true, render: p => fm(stockIn(D, p.id)) },
         { key: 'out', header: 'Outward kg', num: true, render: p => fm(sold(D, p.id)) },
-        { key: 'av', header: 'Available kg', num: true, render: p => <b className={stk(D, p.id) < 0 ? 'ds-text-danger' : undefined}>{fm(stk(D, p.id))}</b> },
+        { key: 'av', header: 'Available kg', num: true, render: p => <b className={stk(D, p.id) < 0 ? 'ds-text-danger' : p.low > 0 && stk(D, p.id) < p.low ? 'ds-text-warning' : undefined}>{fm(stk(D, p.id))}</b> },
         { key: 'x', header: '', actions: true, render: p => <ConfirmButton label={`Delete ${p.name}`} onConfirm={() => { D.prod = D.prod.filter(x => x.id != p.id); commit(['prod']); }} /> },
       ]} />
     </Card>
@@ -44,9 +45,11 @@ function Inward() {
   const form = useRef();
   const [tot, setTot] = useState({ t: 0, b: 0 });
   const [sup, setSup] = useState('');
+  const [trip, setTrip] = useState(blankTrip);
+  const [f, setF] = useState({ from: '', to: '', route: '' });
   const onInput = e => {
-    const v = formValues(form.current), t = r2((+v.kg || 0) * (+v.rate || 0));
-    setTot({ t, b: t - (+v.paid || 0) });
+    const v = formValues(form.current), t = purchaseTotal(D, v.kg, v.rate);
+    setTot({ t, b: purchaseBalance(D, t, v.paid) });
     if (e.target.name == 'supplier') {
       const s = D.sup.find(s => s.name.toLowerCase() == e.target.value.trim().toLowerCase());
       if (s) { form.current.phone.value = s.phone || ''; form.current.addr.value = s.addr || ''; }
@@ -54,11 +57,12 @@ function Inward() {
   };
   const save = e => {
     e.preventDefault();
-    const v = formValues(form.current), res = addInward(D, v, tripFromForm('in', tripValues(v)));
-    if (run(res)) { setSup(res.supplier); form.current.reset(); setTot({ t: 0, b: 0 }); }
+    const v = formValues(form.current), res = addInward(D, v, tripFromForm('in', trip));
+    if (run(res)) { setSup(res.supplier); form.current.reset(); setTot({ t: 0, b: 0 }); setTrip(blankTrip()); }
   };
   const sp = D.sup.find(s => s.id == sup);
-  const reg = D.inw.slice().sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 100);
+  const reg = inwardRows(D, f).slice(0, 200);
+  const routes = (D.cfg.routes || []).map(r => ({ value: r.id, label: r.name }));
   const pay = e => { e.preventDefault(); const f = e.currentTarget; if (run(addSupplierPayment(D, sp.id, formValues(f)))) f.reset(); };
   return <>
     <Card title="Add inward stock (purchase)">
@@ -76,7 +80,7 @@ function Inward() {
           <TextField name="addr" label="Address" />
           <TextField name="paid" label="Amount paid" type="number" step="any" />
         </Grid>
-        <TripFields />
+        <TripFields value={trip} onChange={setTrip} />
         <Toolbar style={{ marginTop: 'var(--space-3)' }}>
           <span>Total purchase amount: <b>₹{fm(tot.t)}</b> · Balance to be paid: <b>₹{fm(tot.b)}</b></span>
           <Button type="submit" variant="primary" icon="check">{L('saveInw')}</Button>
@@ -103,15 +107,21 @@ function Inward() {
         { key: 'x', header: '', actions: true, render: r => r.id && <ConfirmButton onConfirm={() => { D.spay = D.spay.filter(p => p.id != r.id); commit(['spay']); }} /> },
       ]} />
     </Card>}
-    <Card flush title="Inward register">
-      <DataTable rows={reg} empty="No inward stock yet" columns={[
+    <Card flush title="Inward register" actions={<>
+      <Input type="date" aria-label="From date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} />
+      <Input type="date" aria-label="To date" value={f.to} onChange={e => setF({ ...f, to: e.target.value })} />
+      <Select aria-label="Filter by route" value={f.route} onChange={e => setF({ ...f, route: e.target.value })} placeholder="All routes" options={routes} />
+      {(f.from || f.to || f.route) && <Button variant="ghost" onClick={() => setF({ from: '', to: '', route: '' })}>Clear filters</Button>}
+    </>}>
+      <DataTable rows={reg} empty={f.from || f.to || f.route ? 'No inward stock for these filters' : 'No inward stock yet'}
+        foot={[<b key="t">Total ({reg.length})</b>, '', '', fm(reg.reduce((a, i) => a + (+i.kg || 0), 0)), fm(reg.reduce((a, i) => a + (+i.cr || 0), 0)), '', '', fm(reg.reduce((a, i) => a + (+i.total || 0), 0)), fm(reg.reduce((a, i) => a + (+i.paid || 0), 0)), fm(reg.reduce((a, i) => a + (+i.total || 0) - (+i.paid || 0), 0)), ...Array(10).fill(''), '']} columns={[
         { key: 'date', header: 'Date' }, { key: 'p', header: 'Product', render: i => prodName(D, i.prod) || '?' },
         { key: 'rt', header: 'Route', render: i => routeName(D.cfg, i.route) || '—' },
         { key: 'kg', header: 'KG', num: true, render: i => fm(i.kg) }, { key: 'cr', header: 'Crates', num: true, render: i => fm(i.cr) },
         { key: 's', header: 'Supplier', render: i => (D.sup.find(s => s.id == i.sup) || {}).name || i.note || '' },
         { key: 'rate', header: '₹/kg', num: true, render: i => fm(i.rate) }, { key: 'total', header: 'Total', num: true, render: i => fm(i.total) },
-        { key: 'paid', header: 'Paid', num: true, render: i => fm(i.paid) }, { key: 'bal', header: 'Balance', num: true, render: i => fm((+i.total || 0) - (+i.paid || 0)) },
-        ...tripColumns(i => D.trip.find(x => x.link == i.id)),
+        { key: 'paid', header: 'Paid', num: true, render: i => fm(i.paid) }, { key: 'bal', header: 'Balance', num: true, render: i => fm(purchaseBalance(D, i.total, i.paid)) },
+        ...tripColumns(i => D.trip.find(x => x.link == i.id), D.cfg),
         { key: 'x', header: '', actions: true, render: i => <ConfirmButton onConfirm={() => commit(deleteInward(D, i.id))} /> },
       ]} />
     </Card>
@@ -121,14 +131,8 @@ function Inward() {
 
 function Outward() {
   const { D } = useStore();
-  const { run, L } = useApp();
   const [pid, setPid] = useState(D.prod[0]?.id || '');
   const fl = salesLines(D);
-  const dispatch = e => {
-    e.preventDefault();
-    const f = e.currentTarget, v = formValues(f);
-    if (run(addTrip(D, 'out', tripValues(v), v.bill))) f.reset();
-  };
   return <>
     <OutwardRegister embedded />
     <Card flush title="Outward (sales) summary" subtitle="Outward stock is recorded automatically whenever a bill is saved.">
@@ -148,14 +152,7 @@ function Outward() {
       ]} />
     </Card>
     <SalesRegister lines={fl.slice(0, 150)} />
-    <Card title="Outward dispatch">
-      <form onSubmit={dispatch}>
-        <Field label="Bill / sale"><Select name="bill" placeholder="— none —" options={D.bills.slice().sort(byNewest).slice(0, 60).map(b => ({ value: b.id, label: `#${b.no} · ${b.date} · ${custName(D, b.cust)}` }))} /></Field>
-        <TripFields />
-        <Button type="submit" variant="primary" icon="check" style={{ marginTop: 'var(--space-3)' }}>{L('saveTrip')}</Button>
-      </form>
-    </Card>
-    <TripTable dir="out" />
+    {D.trip.some(t => t.dir == 'out' && !D.out.some(o => o.id == t.link)) && <TripTable dir="out" title="Other outward trips (not linked to an outward entry)" />}
   </>;
 }
 
@@ -180,10 +177,12 @@ export function Stock() {
   return (
     <div className="app-section">
       <ProductDatalists />
-      <Tabs label="Stock sections" items={TABS} value={tab} onChange={v => go('stock', v)} />
-      {tab == 'overview' && <Overview />}
-      {tab == 'inward' && <Inward />}
-      {tab == 'outward' && <Outward />}
+      <Tabs label="Stock sections" idPrefix="stock" items={TABS} value={tab} onChange={v => go('stock', v)} />
+      <TabPanel idPrefix="stock" value={tab} active className="app-section">
+        {tab == 'overview' && <Overview />}
+        {tab == 'inward' && <Inward />}
+        {tab == 'outward' && <Outward />}
+      </TabPanel>
     </div>
   );
 }

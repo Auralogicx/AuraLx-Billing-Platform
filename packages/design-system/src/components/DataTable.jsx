@@ -1,4 +1,21 @@
+import { useEffect, useRef, useState } from 'react';
+
 const cx = (...a) => a.filter(Boolean).join(' ');
+
+/** True while the element's content is wider or taller than the element (so it scrolls). */
+function useScrollable() {
+  const ref = useRef(), [scrolls, set] = useState(false);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const check = () => set(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+    check();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(check) : null;
+    if (ro) { ro.observe(el); if (el.firstElementChild) ro.observe(el.firstElementChild); }
+    addEventListener('resize', check);
+    return () => { ro && ro.disconnect(); removeEventListener('resize', check); };
+  }, []);
+  return [ref, scrolls];
+}
 
 /**
  * Configurable data table.
@@ -15,11 +32,14 @@ const cx = (...a) => a.filter(Boolean).join(' ');
 export function DataTable({ columns, rows, rowKey, rowTone, empty = 'Nothing to show yet', foot, scroll, className, caption }) {
   const cols = columns.filter(Boolean);
   const cls = c => cx(c.num && 'is-num', c.actions && 'is-actions', c.className);
+  const [wrap, scrolls] = useScrollable();
+  // A region that scrolls must be reachable and scrollable with the keyboard.
+  const a11y = scrolls ? (caption ? { tabIndex: 0, role: 'region', 'aria-label': caption } : { tabIndex: 0 }) : {};
   return (
-    <div className={cx('ds-table-wrap', scroll && 'ds-table-wrap--scroll', className)}>
+    <div ref={wrap} className={cx('ds-table-wrap', scroll && 'ds-table-wrap--scroll', className)} {...a11y}>
       <table className="ds-table">
         {caption && <caption hidden>{caption}</caption>}
-        <thead><tr>{cols.map(c => <th key={c.key} className={cls(c)} title={c.title}>{c.header}</th>)}</tr></thead>
+        <thead><tr>{cols.map(c => <th key={c.key} scope="col" className={cls(c)} title={c.title}>{c.header === '' || c.header == null ? <span className="ds-sr">{c.actions ? 'Actions' : 'Details'}</span> : c.header}</th>)}</tr></thead>
         <tbody>
           {rows.length ? rows.map((r, i) => (
             <tr key={rowKey ? rowKey(r, i) : (r.id ?? i)} className={rowTone && rowTone(r) ? `is-${rowTone(r)}` : undefined}>

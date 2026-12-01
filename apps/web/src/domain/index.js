@@ -10,3 +10,5 @@ export * from './outward.js';
 export * from './payroll.js';
 export * from './reports.js';
 export * from './backup.js';
+export * from './inventory.js';
+export * from './formulas.js';

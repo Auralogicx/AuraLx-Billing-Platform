@@ -11,7 +11,7 @@ import { canEdit, who } from './access.js';
 import { custName, bal } from './customers.js';
 
 export const billKey = date => 'bills-' + monthOf(date);
-export const newRow = D => ({ item: D.prod[0]?.id || '' });
+export const newRow = () => ({ item: '' });   // the item is chosen from the list
 export const newBill = D => ({ id: uid(), no: D.cfg.pre + D.cfg.next, date: ld(), cust: '', h: {}, rows: [newRow(D), newRow(D), newRow(D), newRow(D), newRow(D)], f: {} });
 export const cloneBill = b => { const B = JSON.parse(JSON.stringify(b)); B.h = B.h || {}; B.f = B.f || {}; return B; };
 

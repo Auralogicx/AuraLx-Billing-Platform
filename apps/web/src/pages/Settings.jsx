@@ -1,10 +1,11 @@
 /* Settings (v8 set, routeCard, chartCard, lblCard, ed, logo, expB, impB). */
 import { useState } from 'react';
-import { Card, Grid, Field, CommitInput, Input, Button, ConfirmButton, Select, Toolbar, Badge } from '@auralx/design-system';
+import { Card, Grid, Field, CommitInput, Input, Button, ConfirmButton, Select, Toolbar, Badge, Tabs, TabPanel } from '@auralx/design-system';
 import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
 import { CORE, LD, LG, chartCfg, routeColor, exportBackup, importBackup, uid } from '../domain/index.js';
 import { download } from '../components/common.jsx';
+import { SettingsFormulas } from './SettingsFormulas.jsx';
 
 function Company() {
   const { D, commit, store } = useStore();
@@ -91,7 +92,7 @@ function Labels() {
     <Card title="Button & menu labels" subtitle="Rename any menu item or button. Leave a box empty to keep the default name."
       actions={<Button variant="ghost" onClick={() => { D.cfg.lbl = {}; commit(['cfg']); }}>Reset all</Button>}>
       {LG.map(([g, ks]) => <div key={g} style={{ marginBottom: 'var(--space-3)' }}>
-        <h4 className="ds-overline" style={{ margin: 'var(--space-3) 0 var(--space-1-5)' }}>{g}</h4>
+        <h3 className="ds-overline" style={{ margin: 'var(--space-3) 0 var(--space-1-5)' }}>{g}</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1-5)' }}>
           {ks.map(k => <div className="app-label-row" key={k}><span className="ds-muted">{LD[k]}</span>
             <CommitInput aria-label={`Label for ${LD[k]}`} value={lbl[k] || ''} placeholder={LD[k]} onCommit={v => setL(k, v)} /></div>)}
@@ -153,16 +154,24 @@ function LayoutEditor({ part }) {
   );
 }
 
+const TABS = [{ value: 'general', label: 'General' }, { value: 'formulas', label: 'Formulas' }];
+
 export function Settings() {
-  const { go } = useApp();
+  const { go, route } = useApp();
+  const tab = TABS.some(t => t.value == route.sub) ? route.sub : 'general';
   return (
     <div className="app-section">
-      <Company /><Routes /><Chart /><Labels /><Backup />
-      <LayoutEditor part="hdr" /><LayoutEditor part="cols" /><LayoutEditor part="foot" />
-      <p className="app-hint">Formulas use the ids shown beside each label with + − × ÷ ( ), and <code>sum(id)</code> to total a column — e.g. <code>nw*rt</code>, <code>tot+old</code>, <code>sum(am)*0.02</code>. Core fields cannot be deleted but can be renamed and re-ordered.</p>
-      <Card title="Theme Studio" subtitle="Change colours, shades, tokens and component styles. Changes apply to the whole app instantly.">
-        <Button icon="palette" onClick={() => go('ds')}>Open Theme Studio</Button>
-      </Card>
+      <Tabs label="Settings sections" idPrefix="settings" items={TABS} value={tab} onChange={v => go('set', v == 'general' ? '' : v)} />
+      <TabPanel idPrefix="settings" value={tab} active className="app-section">
+        {tab == 'formulas' ? <SettingsFormulas /> : <>
+          <Company /><Routes /><Chart /><Labels /><Backup />
+          <LayoutEditor part="hdr" /><LayoutEditor part="cols" /><LayoutEditor part="foot" />
+          <p className="app-hint">Formulas for the bill columns and totals can also be changed in the <b>Formulas</b> tab, together with every other calculation in the app.</p>
+          <Card title="Theme Studio" subtitle="Change colours, shades, tokens and component styles. Changes apply to the whole app instantly.">
+            <Button icon="palette" onClick={() => go('ds')}>Open Theme Studio</Button>
+          </Card>
+        </>}
+      </TabPanel>
     </div>
   );
 }

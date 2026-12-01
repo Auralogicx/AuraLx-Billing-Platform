@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import baseTokens from '@auralx/design-system/tokens.json';
 import {
-  Card, Grid, Button, ConfirmButton, Badge, Segmented, Tabs, Input, Select, CommitInput, Toolbar, Field, EmptyState,
+  Card, Grid, Button, ConfirmButton, Badge, Segmented, Tabs, TabPanel, Input, Select, CommitInput, Toolbar, Field, EmptyState,
   flatten, valueMap, resolve, isRef, isHex, isSafeValue, generateScale, contrast, countOverrides, overridesToCss, applyOverrides, diffTokens,
   emptyOverrides, safeOverrides,
 } from '@auralx/design-system';
@@ -233,20 +233,20 @@ export function DesignSystem() {
   return (
     <div className="app-section">
       <div className="studio">
-        <aside className="studio__editor" aria-label="Theme editor">
+        <div className="studio__editor" role="region" aria-label="Theme editor">
           <Toolbar>
             <Segmented label="Theme being edited" value={mode} onChange={pickMode} items={[{ value: 'light', label: 'Light', icon: 'sun' }, { value: 'dark', label: 'Dark', icon: 'moon' }]} />
             <Badge tone={T.count ? 'info' : 'neutral'}>{T.count} change{T.count == 1 ? '' : 's'}</Badge>
           </Toolbar>
-          <Tabs label="Editor sections" items={TABS} value={tab} onChange={setTab} />
-          <div className="studio__panel">
+          <Tabs label="Editor sections" idPrefix="studio" items={TABS} value={tab} onChange={setTab} />
+          <TabPanel idPrefix="studio" value={tab} active className="studio__panel">
             {tab == 'shades' && SCALES.map(sc => <ScaleEditor key={sc.name} T={T} scale={sc} />)}
             {tab == 'colours' && <SemanticColours T={T} mode={mode} />}
             {tab == 'components' && <ComponentStyles T={T} mode={mode} />}
             {tab == 'tokens' && <RawTokens T={T} mode={mode} />}
             {tab == 'save' && <SaveShare T={T} />}
-          </div>
-        </aside>
+          </TabPanel>
+        </div>
         <section className="studio__preview" aria-label="Live preview">
           <p className="app-hint">Live preview. This is the real component set, and every screen in the app uses your changes too. Source of truth: <code>packages/design-system/tokens/tokens.json</code>.</p>
           <ComponentGallery />

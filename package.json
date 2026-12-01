@@ -14,10 +14,12 @@
     "tokens": "node packages/design-system/scripts/build-tokens.mjs",
     "test": "npm run test:domain && npm run test:ui",
     "test:domain": "node --test \"apps/web/tests/domain/*.test.js\" \"packages/design-system/tests/*.test.js\"",
-    "test:ui": "npm run build && node apps/web/tests/ui/run.mjs",
+    "test:ui": "npm run build && node apps/web/tests/ui/run.mjs && node apps/web/tests/ui/audit.mjs",
+    "test:a11y": "npm run build && node apps/web/tests/ui/audit.mjs",
     "test:legacy": "node tests/run.js"
   },
   "devDependencies": {
+    "axe-core": "^4.10.2",
     "playwright": "^1.65.1"
   },
   "repository": {

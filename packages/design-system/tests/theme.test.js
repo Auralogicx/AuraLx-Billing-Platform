@@ -161,3 +161,41 @@ test('light and dark themes: chrome, page and card layers, faint shine, bold tit
   const css = th.tokensToCss(tokens);
   assert.match(css, /--component-topbar-angle: 90deg;/); assert.match(css, /--component-canvas-angle: 165deg;/); assert.match(css, /--component-card-angle: 145deg;/);
 });
+
+test('status, link and hint text meet AA (4.5:1) on every surface they appear on, light and dark', () => {
+  for (const mode of ['light', 'dark']) {
+    const map = th.valueMap(tokens, {}, mode), V = p => th.resolve(map, map[p]);
+    const surfaces = { surface: V('color.bg.surface'), 'card start': V('component.card.from'), 'card end': V('component.card.to'), 'page end': V('component.canvas.to') };
+    for (const [name, bg] of Object.entries(surfaces)) {
+      for (const t of ['text.primary', 'text.secondary', 'text.tertiary', 'brand.text', 'success.text', 'warning.text', 'danger.text']) {
+        if (name === 'page end' && !['text.primary', 'text.secondary'].includes(t)) continue;     // status/hint text is not placed straight on the page
+        assert.ok(th.contrast(V('color.' + t), bg) >= 4.5, mode + ': ' + t + ' on ' + name + ' is ' + th.contrast(V('color.' + t), bg));
+      }
+    }
+    for (const s of ['brand', 'success', 'warning', 'danger'])
+      assert.ok(th.contrast(V('color.' + s + '.text'), V('color.' + s + '.subtle')) >= 4.5, mode + ': ' + s + ' badge text on its tint is ' + th.contrast(V('color.' + s + '.text'), V('color.' + s + '.subtle')));
+    assert.ok(th.contrast(V('color.text.on-brand'), V('color.brand.default')) >= 4.5, mode + ': text on the primary button');
+  }
+});
+
+test('type and sizes scale with the user font setting: rem units, 12px minimum text', () => {
+  const px = v => parseFloat(v) * (/rem$/.test(v) ? 16 : 1);
+  const sizes = Object.values(tokens.global.font.size).map(x => x.value);
+  assert.ok(sizes.every(v => /rem$/.test(v)), 'font sizes are rem: ' + sizes);
+  assert.ok(sizes.every(v => px(v) >= 12), 'no text token below 12px: ' + sizes);
+  for (const group of ['space', 'radius']) for (const [k, x] of Object.entries(tokens.global[group])) if (!['0', 'full'].includes(k)) assert.match(x.value, /rem$/, group + '.' + k + ' is rem');
+  for (const k of ['sm', 'md', 'lg']) assert.match(tokens.global.size.control[k].value, /rem$/, 'control ' + k + ' is rem');
+});
+
+test('danger button and accent link text meet AA, light and dark', () => {
+  for (const mode of ['light', 'dark']) {
+    const map = th.valueMap(tokens, {}, mode), V = p => th.resolve(map, map[p]);
+    for (const state of ['dangerBg', 'dangerHover'])
+      assert.ok(th.contrast(V('component.button.dangerText'), V('component.button.' + state)) >= 4.5, mode + ': danger button text on ' + state + ' is ' + th.contrast(V('component.button.dangerText'), V('component.button.' + state)));
+    for (const bg of [V('component.card.from'), V('component.card.to'), V('color.bg.surface')])
+      for (const a of ['violet', 'teal', 'brand.text', 'success.text', 'warning.text', 'danger.text']) {
+        const fg = a === 'violet' || a === 'teal' ? V('color.accent.' + a + '.text') : V('color.' + a);
+        assert.ok(th.contrast(fg, bg) >= 4.5, mode + ': ' + a + ' link text on ' + bg + ' is ' + th.contrast(fg, bg));
+      }
+  }
+});
