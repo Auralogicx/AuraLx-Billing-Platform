@@ -4,6 +4,7 @@ import { TOL, CTOL } from './config.js';
 import { who } from './access.js';
 import { findOrCreateProduct } from './stock.js';
 import { calcFormula } from './formulas.js';
+import { extrasFrom } from './forms.js';
 
 export const nextOutNo = D => 'OUT-' + String(D.out.reduce((a, o) => Math.max(a, +String(o.no).replace(/\D/g, '') || 0), 0) + 1).padStart(3, '0');
 
@@ -66,6 +67,7 @@ export function addOutward(D, U, f, trip) {
   if (!d || !nm || !vn || !(lc > 0)) return { error: 'Enter date, product name, loaded crates and the vehicle number in the transport details' };
   const p = findOrCreateProduct(D, nm, String(f.type || '').trim());
   const o = { id: uid(), no: nextOutNo(D), date: d, prod: p.id, vno: vn.toUpperCase(), sales: sp, route: f.route || '', driver: String((trip && trip.driver) || f.driver || '').trim(), lc, lg: +f.lg || 0, cih: +f.cih || 0, note: String(f.note || '').trim(), by: who(U) };
+  const x = extrasFrom(D.cfg, 'outward', f); if (x) o.x = x;
   D.out.push(o);
   if (trip) { trip.link = o.id; trip.dir = 'out'; D.trip.push(trip); }
   return { ok: true, entry: o, keys: ['prod', 'out', 'trip'], message: 'Outward entry created' };

@@ -2,6 +2,15 @@
 
 Each entry: version · date · what changed · tests added · baseline changed (yes/no + values) · manual checks · harness result line.
 
+## v9.17 · 2026-12-01 · Settings → Forms: configurable forms
+- **New Settings tab "Forms"** (`#/settings/forms`). Pick a form and change it without code: **inward stock, outward invoice, employee, transport details (inward and outward)** and the **new bill sheet** (its existing header / column / totals editors are included).
+  - **Labels, help text and placeholders** of every field; **show or hide** a field (fields the app needs are protected); mark fields **required** (checked on save with a clear message).
+  - **Sections:** add, rename (an empty name shows no heading), reorder and delete sections; move fields between sections; reorder fields. The transport form's advances and summary blocks can be renamed and moved.
+  - **Custom fields:** text, number, date, date and time, choice (drop-down with your choices), tick box, long text and **calculated** (a formula over the form's number fields, validated like Settings → Formulas, recalculated live in the form and saved with the record). Default value and unit are optional. Values are saved on the record (`x`), included in backups, and can be shown as a **column in the register** (inward register, outward register, employees table, trip tables).
+  - **Preview** of the form, **Reset to default** per form. Nothing is stored for a form until it is changed, and the built-in logic is untouched because built-in fields keep their ids and input names.
+- **How it is built:** `domain/forms.js` (built-in definitions in `FORM_DEFS`, `resolveForm`, editing functions, `extrasFrom`, `requiredError`; pure and tested), `components/ConfiguredForm.jsx` (one renderer used by all four forms), `pages/SettingsForms.jsx` (editor). Settings has three tabs: General, Forms, Formulas.
+- **Tests added:** domain (layout, relabel / hide / protect, sections and fields, custom values, calculated fields, required, register columns) and UI (the whole flow, and the form following the configuration); the audit covers the Forms tab. **Baseline changed:** no.
+
 ## v9.16 · 2026-12-01 · Tiles, configurable formulas, phone and iPad, performance
 - **Inventory tiles use the Sales tile design:** the same card, hover highlight and "View … ›" link (Stock by product type, Inward, Outward, Payable), with the same fold ("Product type details", collapsed by default, each tile independent, remembered). The fold is always there, so it can be opened even with one or two product types; opened, it lists every product type. The list-tile component from v9.13 to v9.15 is removed.
 - **Smaller tiles on both dashboards:** less padding, tighter line spacing and gaps (about 15% shorter).

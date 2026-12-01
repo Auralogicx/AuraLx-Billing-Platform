@@ -5,9 +5,10 @@ import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
 import {
   stockIn, sold, stk, sbal, addProduct, addInward, deleteInward, addSupplierPayment, supplierLedger, salesLines, salesByProduct, stockLedger,
-  emptyCratesInStore, totalPayable, purchaseTotal, purchaseBalance, productTypes, productOptions, prodName, routeName, tripFromForm, blankTrip, inwardRows, custName, fm, ld, r2,
+  emptyCratesInStore, totalPayable, purchaseTotal, purchaseBalance, requiredError, productTypes, productOptions, prodName, routeName, tripFromForm, blankTrip, inwardRows, custName, fm, ld, r2,
 } from '../domain/index.js';
-import { formValues } from '../components/common.jsx';
+import { formValues, customColumns } from '../components/common.jsx';
+import { ConfiguredForm } from '../components/ConfiguredForm.jsx';
 import { TripFields, TripTable, tripColumns, ProductDatalists } from '../components/Trips.jsx';
 import { OutwardRegister } from './OutwardRegister.jsx';
 
@@ -41,7 +42,7 @@ function Overview() {
 
 function Inward() {
   const { D, commit } = useStore();
-  const { run, L } = useApp();
+  const { run, L, toast } = useApp();
   const form = useRef();
   const [tot, setTot] = useState({ t: 0, b: 0 });
   const [sup, setSup] = useState('');
@@ -52,12 +53,14 @@ function Inward() {
     setTot({ t, b: purchaseBalance(D, t, v.paid) });
     if (e.target.name == 'supplier') {
       const s = D.sup.find(s => s.name.toLowerCase() == e.target.value.trim().toLowerCase());
-      if (s) { form.current.phone.value = s.phone || ''; form.current.addr.value = s.addr || ''; }
+      if (s) { if (form.current.phone) form.current.phone.value = s.phone || ''; if (form.current.addr) form.current.addr.value = s.addr || ''; }
     }
   };
   const save = e => {
     e.preventDefault();
-    const v = formValues(form.current), res = addInward(D, v, tripFromForm('in', trip));
+    const v = formValues(form.current), bad = requiredError(D.cfg, 'inward', v) || requiredError(D.cfg, 'trip', { ...trip, ...Object.fromEntries(Object.entries(trip.x || {}).map(([k, x]) => ['x_' + k, x])) });
+    if (bad) return toast(bad);
+    const res = addInward(D, v, tripFromForm('in', trip, D.cfg));
     if (run(res)) { setSup(res.supplier); form.current.reset(); setTot({ t: 0, b: 0 }); setTrip(blankTrip()); }
   };
   const sp = D.sup.find(s => s.id == sup);
@@ -67,19 +70,7 @@ function Inward() {
   return <>
     <Card title="Add inward stock (purchase)">
       <form ref={form} onSubmit={save} onInput={onInput}>
-        <Grid variant="form">
-          <TextField name="date" label="Date" type="date" defaultValue={ld()} />
-          <TextField name="type" label="Product type" list="dl-ptype" placeholder="Banana, Papaya…" />
-          <TextField name="name" label="Product name" list="dl-pname" placeholder="Small Banana…" />
-          <TextField name="kg" label="KGs" type="number" step="any" />
-          <TextField name="crates" label="Crates" type="number" />
-          <TextField name="rate" label="Purchase price / kg" type="number" step="any" />
-          <TextField name="supplier" label="Supplier name" list="dl-sup" />
-          <Field label="Route"><Select name="route" placeholder="— select —" options={(D.cfg.routes || []).map(r => ({ value: r.id, label: r.name }))} /></Field>
-          <TextField name="phone" label="Phone number" />
-          <TextField name="addr" label="Address" />
-          <TextField name="paid" label="Amount paid" type="number" step="any" />
-        </Grid>
+        <ConfiguredForm formId="inward" />
         <TripFields value={trip} onChange={setTrip} />
         <Toolbar style={{ marginTop: 'var(--space-3)' }}>
           <span>Total purchase amount: <b>₹{fm(tot.t)}</b> · Balance to be paid: <b>₹{fm(tot.b)}</b></span>
@@ -114,13 +105,14 @@ function Inward() {
       {(f.from || f.to || f.route) && <Button variant="ghost" onClick={() => setF({ from: '', to: '', route: '' })}>Clear filters</Button>}
     </>}>
       <DataTable rows={reg} empty={f.from || f.to || f.route ? 'No inward stock for these filters' : 'No inward stock yet'}
-        foot={[<b key="t">Total ({reg.length})</b>, '', '', fm(reg.reduce((a, i) => a + (+i.kg || 0), 0)), fm(reg.reduce((a, i) => a + (+i.cr || 0), 0)), '', '', fm(reg.reduce((a, i) => a + (+i.total || 0), 0)), fm(reg.reduce((a, i) => a + (+i.paid || 0), 0)), fm(reg.reduce((a, i) => a + (+i.total || 0) - (+i.paid || 0), 0)), ...Array(10).fill(''), '']} columns={[
+        foot={[<b key="t">Total ({reg.length})</b>, '', '', fm(reg.reduce((a, i) => a + (+i.kg || 0), 0)), fm(reg.reduce((a, i) => a + (+i.cr || 0), 0)), '', '', fm(reg.reduce((a, i) => a + (+i.total || 0), 0)), fm(reg.reduce((a, i) => a + (+i.paid || 0), 0)), fm(reg.reduce((a, i) => a + (+i.total || 0) - (+i.paid || 0), 0)), ...Array(10 + customColumns(D.cfg, 'inward').length).fill(''), '']} columns={[
         { key: 'date', header: 'Date' }, { key: 'p', header: 'Product', render: i => prodName(D, i.prod) || '?' },
         { key: 'rt', header: 'Route', render: i => routeName(D.cfg, i.route) || '—' },
         { key: 'kg', header: 'KG', num: true, render: i => fm(i.kg) }, { key: 'cr', header: 'Crates', num: true, render: i => fm(i.cr) },
         { key: 's', header: 'Supplier', render: i => (D.sup.find(s => s.id == i.sup) || {}).name || i.note || '' },
         { key: 'rate', header: '₹/kg', num: true, render: i => fm(i.rate) }, { key: 'total', header: 'Total', num: true, render: i => fm(i.total) },
         { key: 'paid', header: 'Paid', num: true, render: i => fm(i.paid) }, { key: 'bal', header: 'Balance', num: true, render: i => fm(purchaseBalance(D, i.total, i.paid)) },
+        ...customColumns(D.cfg, 'inward'),
         ...tripColumns(i => D.trip.find(x => x.link == i.id), D.cfg),
         { key: 'x', header: '', actions: true, render: i => <ConfirmButton onConfirm={() => commit(deleteInward(D, i.id))} /> },
       ]} />

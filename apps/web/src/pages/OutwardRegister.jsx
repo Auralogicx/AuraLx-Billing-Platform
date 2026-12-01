@@ -5,9 +5,10 @@ import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
 import {
   recon, statusKey, statusBadges, reconMessage, STATUS_FILTERS, addOutward, saveReturns, approveOutward, reopenOutward, deleteOutward,
-  outwardRows, prodName, routeName, custName, tripFromForm, blankTrip, TOL, CTOL, fm, ld,
+  outwardRows, prodName, routeName, custName, tripFromForm, blankTrip, requiredError, TOL, CTOL, fm, ld,
 } from '../domain/index.js';
-import { formValues } from '../components/common.jsx';
+import { formValues, customColumns } from '../components/common.jsx';
+import { ConfiguredForm } from '../components/ConfiguredForm.jsx';
 import { TripFields, TripSummary, tripColumns, ProductDatalists } from '../components/Trips.jsx';
 
 const Badges = ({ o, r }) => <span className="ds-toolbar" style={{ gap: 4 }}>{statusBadges(o, r).map(b => <Badge key={b.label} tone={b.tone}>{b.label}</Badge>)}</span>;
@@ -77,7 +78,7 @@ function Panel({ o, onClose }) {
 
 export function OutwardRegister({ embedded }) {
   const { D, commit } = useStore();
-  const { U, L, run } = useApp();
+  const { U, L, run, toast } = useApp();
   const [openId, setOpenId] = useState('');
   const [f, setF] = useState({ from: '', to: '', route: '' });
   const [status, setStatus] = useState('all');
@@ -88,7 +89,11 @@ export function OutwardRegister({ embedded }) {
   const unlinked = D.bills.filter(b => b.date == t && !b.out).length;
   const op = D.out.find(o => o.id == openId);
   const routes = (D.cfg.routes || []).map(r => ({ value: r.id, label: r.name }));
-  const create = e => { e.preventDefault(); const fm_ = e.currentTarget; if (run(addOutward(D, U, formValues(fm_), tripFromForm('out', trip)))) { fm_.reset(); setTrip(blankTrip()); } };
+  const create = e => {
+    e.preventDefault(); const fm_ = e.currentTarget, v = formValues(fm_);
+    const bad = requiredError(D.cfg, 'outward', v) || requiredError(D.cfg, 'trip', { ...trip, ...Object.fromEntries(Object.entries(trip.x || {}).map(([k, x]) => ['x_' + k, x])) });
+    if (bad) return toast(bad);
+    if (run(addOutward(D, U, v, tripFromForm('out', trip, D.cfg)))) { fm_.reset(); setTrip(blankTrip()); } };
   const openPanel = id => { setOpenId(id); setTimeout(() => document.getElementById('outward-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0); };
   const dash = (o, v) => o.rdone ? fm(v) : '—';
   const bad = (cond, v) => <span className={cond ? 'ds-text-danger' : undefined}>{v}</span>;
@@ -105,15 +110,7 @@ export function OutwardRegister({ embedded }) {
       {unlinked > 0 && <Card tone="warning"><b className="ds-text-warning">{unlinked} bill(s) today are not linked to an outward entry.</b> <span className="ds-muted">They will not count in any reconciliation.</span></Card>}
       <Card title="Outward invoice — start of day">
         <form onSubmit={create}>
-          <Grid variant="form">
-            <TextField name="date" label="Date" type="date" defaultValue={t} />
-            <Field label="Route"><Select name="route" placeholder="— select —" options={routes} /></Field>
-            <TextField name="type" label="Product type" list="dl-ptype" placeholder="Banana, Papaya…" />
-            <TextField id="out-name" name="name" label="Product name" list="dl-pname" placeholder="Small Banana…" />
-            <TextField id="out-lc" name="lc" label="Loaded crates" type="number" />
-            <TextField name="lg" label="Loaded gross kg" type="number" step="any" />
-            <TextField name="note" label="Remarks" />
-          </Grid>
+          <ConfiguredForm formId="outward" />
           <TripFields value={trip} onChange={setTrip} />
           <Button type="submit" variant="primary" icon="plus" style={{ marginTop: 'var(--space-3)' }}>{L('createOut')}</Button>
         </form>
@@ -137,6 +134,7 @@ export function OutwardRegister({ embedded }) {
           { key: 'sc', header: 'Sold cr', num: true, render: ({ r }) => fm(r.sc) }, { key: 'sg', header: 'Sold kg', num: true, render: ({ r }) => fm(r.sg) },
           { key: 'dc', header: 'Diff cr', num: true, render: ({ o, r }) => bad(o.rdone && r.dc, dash(o, r.dc)) },
           { key: 'dg', header: 'Diff kg', num: true, render: ({ o, r }) => bad(o.rdone && Math.abs(r.dg) > TOL(D.cfg), dash(o, r.dg)) },
+          ...customColumns(D.cfg, 'outward', ({ o }) => o),
           ...tripColumns(({ o }) => D.trip.find(t => t.link == o.id), D.cfg),
           { key: 'cc', header: 'Cash reported', num: true, render: ({ o }) => dash(o, o.ccol) },
           { key: 'col', header: 'Cash per bills', num: true, render: ({ o, r }) => bad(o.rdone && !r.ccok, fm(r.col)) },

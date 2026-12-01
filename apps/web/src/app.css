@@ -154,3 +154,28 @@
 .formula-row__edit { display: flex; gap: var(--space-2); align-items: center; }
 .formula-row__edit .ds-input { flex: 1; min-width: 0; font-family: var(--font-family-mono); }
 .formula-row__err, .formula-row__hint, .formula-row__vars { margin: 0; font-size: var(--font-size-sm); }
+
+/* ---- Settings → Forms, and configured forms ---- */
+.cfg-form { display: flex; flex-direction: column; gap: var(--space-3); }
+.cfg-section { display: flex; flex-direction: column; gap: var(--space-2); }
+.cfg-section__title { margin: var(--space-2) 0 0; }
+.cfg-output { display: flex; align-items: center; min-height: var(--size-control-md); font-variant-numeric: tabular-nums; background: var(--color-bg-subtle); }
+.cfg-check { justify-content: flex-end; }
+.cfg-check input { width: 1.5rem; height: 1.5rem; margin: 0; font-size: 16px; align-self: flex-start; }
+.formcfg-section { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-3); margin-bottom: var(--space-3); }
+.formcfg-section__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.formcfg-section__head .ds-input { flex: 1 1 14rem; font-weight: var(--font-weight-semibold); }
+.formcfg-fields { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.formcfg-field { border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
+.formcfg-field:first-child { border-top: 0; padding-top: 0; }
+.formcfg-field.is-hidden .formcfg-field__main > .ds-input { opacity: .6; }
+.formcfg-field__main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.formcfg-field__main > .ds-input { flex: 1 1 12rem; }
+.formcfg-field__main > .ds-select { flex: 0 1 10rem; }
+.formcfg-field__more { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--space-2); margin-top: var(--space-2); }
+.formcfg-check { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--size-control-sm); white-space: nowrap; }
+.formcfg-check input { width: 1.5rem; height: 1.5rem; margin: 0; font-size: 16px; }
+.formcfg-add { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
+.formcfg-add > .ds-input { flex: 1 1 14rem; }
+.formcfg-add--field > .ds-field { flex: 1 1 11rem; }
+.formcfg-preview { border: 0; padding: 0; margin: 0; min-width: 0; }

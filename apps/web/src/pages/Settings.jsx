@@ -6,6 +6,7 @@ import { useApp } from '../app/AppContext.js';
 import { CORE, LD, LG, chartCfg, routeColor, exportBackup, importBackup, uid } from '../domain/index.js';
 import { download } from '../components/common.jsx';
 import { SettingsFormulas } from './SettingsFormulas.jsx';
+import { SettingsForms } from './SettingsForms.jsx';
 
 function Company() {
   const { D, commit, store } = useStore();
@@ -154,7 +155,7 @@ function LayoutEditor({ part }) {
   );
 }
 
-const TABS = [{ value: 'general', label: 'General' }, { value: 'formulas', label: 'Formulas' }];
+const TABS = [{ value: 'general', label: 'General' }, { value: 'forms', label: 'Forms' }, { value: 'formulas', label: 'Formulas' }];
 
 export function Settings() {
   const { go, route } = useApp();
@@ -163,7 +164,7 @@ export function Settings() {
     <div className="app-section">
       <Tabs label="Settings sections" idPrefix="settings" items={TABS} value={tab} onChange={v => go('set', v == 'general' ? '' : v)} />
       <TabPanel idPrefix="settings" value={tab} active className="app-section">
-        {tab == 'formulas' ? <SettingsFormulas /> : <>
+        {tab == 'formulas' ? <SettingsFormulas /> : tab == 'forms' ? <SettingsForms bill={<><LayoutEditor part="hdr" /><LayoutEditor part="cols" /><LayoutEditor part="foot" /></>} /> : <>
           <Company /><Routes /><Chart /><Labels /><Backup />
           <LayoutEditor part="hdr" /><LayoutEditor part="cols" /><LayoutEditor part="foot" />
           <p className="app-hint">Formulas for the bill columns and totals can also be changed in the <b>Formulas</b> tab, together with every other calculation in the app.</p>

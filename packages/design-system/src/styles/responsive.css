@@ -41,3 +41,8 @@
   .app-main { padding-inline: max(var(--space-5), env(safe-area-inset-left, 0px)) max(var(--space-5), env(safe-area-inset-right, 0px)); }
   .ds-card { padding: var(--space-4); }
 }
+
+/* Tick boxes and radios: 44px touch targets, 16px text */
+@media (pointer: coarse) {
+  .formcfg-check input[type="checkbox"], .cfg-check input[type="checkbox"], input[type="checkbox"], input[type="radio"] { width: 2.75rem; height: 2.75rem; font-size: 16px; }
+}

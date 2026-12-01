@@ -25,7 +25,7 @@ const VIEWPORTS = (QUICK
   ? [{ name: '375 phone', w: 375, h: 812, touch: true }, { name: '375 narrow window', w: 375, h: 812, touch: false }, { name: '1440 desktop', w: 1440, h: 900, touch: false }]
   : [{ name: '320 small phone', w: 320, h: 640, touch: true }, { name: '375 phone', w: 375, h: 812, touch: true }, { name: '375 narrow window', w: 375, h: 812, touch: false }, { name: '768 tablet', w: 768, h: 1024, touch: true },
     { name: '1024 small laptop', w: 1024, h: 768, touch: false }, { name: '1440 desktop', w: 1440, h: 900, touch: false }, { name: '1920 wide', w: 1920, h: 1080, touch: false }]);
-const VIEWS = ['dashboard', 'dashboard/inventory', 'new-bill', 'bills', 'customers', 'stock', 'stock/inward', 'stock/outward', 'outward-register', 'sales-transport', 'employees', 'settings', 'settings/formulas', 'reports/today', 'reports/out', 'design-system'];
+const VIEWS = ['dashboard', 'dashboard/inventory', 'new-bill', 'bills', 'customers', 'stock', 'stock/inward', 'stock/outward', 'outward-register', 'sales-transport', 'employees', 'settings', 'settings/formulas', 'settings/forms', 'reports/today', 'reports/out', 'design-system'];
 
 async function seed(p) {
   await p.evaluate(() => {

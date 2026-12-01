@@ -2,6 +2,7 @@
 import { uid, r2, fm, sum } from './format.js';
 import { crOut } from './customers.js';
 import { calcFormula } from './formulas.js';
+import { extrasFrom } from './forms.js';
 
 export const stockIn = (D, p) => D.inw.filter(i => i.prod == p).reduce((a, i) => a + (+i.kg || 0), 0);
 export const sold = (D, p) => D.bills.reduce((a, b) => a + b.rows.filter(r => r.item == p).reduce((x, r) => x + (+r.nw || 0), 0), 0);
@@ -54,6 +55,7 @@ export function addInward(D, f, trip) {
   s.phone = f.phone || s.phone || ''; s.addr = f.addr || s.addr || '';
   const r = +f.rate || 0, t = purchaseTotal(D, k, r), pd = +f.paid || 0;
   const rec = { id: uid(), date: f.date, prod: p.id, kg: k, cr: +f.crates || 0, sup: s.id, rate: r, total: t, paid: pd, route: f.route || '' };
+  const x = extrasFrom(D.cfg, 'inward', f); if (x) rec.x = x;
   D.inw.push(rec);
   if (trip) { trip.link = rec.id; D.trip.push(trip); }
   return { ok: true, keys: ['prod', 'sup', 'inw', 'trip'], supplier: s.id, message: 'Inward stock saved' };

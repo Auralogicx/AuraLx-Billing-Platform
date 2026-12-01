@@ -1,6 +1,7 @@
 /* Transport trips: vehicle details, trip expenses, employee advances during the trip, and the trip summary. */
 import { uid, ld, r2 } from './format.js';
 import { calcFormula } from './formulas.js';
+import { extrasFrom } from './forms.js';
 
 /** Trip expense lines, in form order: [key, label]. Each is deducted from the trip cash. */
 export const EXPENSE_FIELDS = [
@@ -40,12 +41,13 @@ const num = v => { const n = +v; return Number.isFinite(n) && n > 0 ? n : 0; };
  * Build a trip record from the form state. Returns null when there is no vehicle number, driver or sales representative.
  * Legacy keys (dadv, sadv, ref) pass through when given.
  */
-export function tripFromForm(dir, v) {
+export function tripFromForm(dir, v, cfg) {
   const s = k => String(v[k] ?? '').trim();
   const t = { id: uid(), dir, date: ld(), vtype: s('vtype'), vno: s('vno').toUpperCase(), driver: s('driver'), sales: s('sales'), helpers: tripHelpers(v),
     dep: s('dep'), arr: s('arr'), cash: num(v.cash), comments: s('comments') };
   EXPENSE_KEYS.forEach(k => t[k] = num(v[k]));
   t.advs = (v.advs || []).filter(a => a.emp && num(a.amt)).map(a => ({ id: a.id || uid(), emp: String(a.emp).trim(), amt: num(a.amt), at: String(a.at || '') || nowLocal(), note: String(a.note || '').trim() }));
+  const x = cfg && extrasFrom(cfg, 'trip', { ...v, ...Object.fromEntries(Object.entries(v.x || {}).map(([k, val]) => ['x_' + k, val])) }); if (x) t.x = x;
   ['dadv', 'sadv', 'ref'].forEach(k => { if (v[k]) t[k] = k == 'ref' ? s(k) : num(v[k]); });
   return t.vno || t.driver || t.sales ? t : null;
 }

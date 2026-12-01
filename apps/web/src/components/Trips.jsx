@@ -7,7 +7,8 @@ import {
 } from '../domain/index.js';
 import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
-import { Datalist } from './common.jsx';
+import { Datalist, customColumns } from './common.jsx';
+import { ConfiguredForm } from './ConfiguredForm.jsx';
 
 /** Suggestion lists used by trip forms. */
 export function TripDatalists() {
@@ -70,68 +71,57 @@ export function TripSummary({ trip }) {
 
 /**
  * Transport details (controlled). `value` is the form state from blankTrip(); `onChange` receives the new state.
- * Section 1 vehicle details, 2 trip expenses, 3 employee advances during the trip (collapsed), 4 expense summary.
+ * The sections and fields come from the form configuration (Settings → Forms); by default: 1 vehicle details, 2 trip expenses,
+ * 3 employee advance payment during the trip (collapsed), 4 expense summary. Custom fields are kept in `value.x`.
  */
 export function TripFields({ value: t, onChange }) {
   const [advOpen, setAdvOpen] = useState(false);
   const set = patch => onChange({ ...t, ...patch });
-  const txt = (k, label, props = {}) => <TextField id={'trip-' + k} label={label} value={t[k] ?? ''} onChange={e => set({ [k]: e.target.value })} {...props} />;
   const helpers = t.helpers?.length ? t.helpers : [''];
   const setHelper = (i, v) => set({ helpers: helpers.map((h, j) => j == i ? v : h) });
   const advs = t.advs || [], people = tripPeople(t);
   const setAdv = (i, patch) => set({ advs: advs.map((a, j) => j == i ? { ...a, ...patch } : a) });
   const advTotal = tripAdvances({ advs });
+  const change = (f, v) => f.custom ? set({ x: { ...(t.x || {}), [f.id]: v } }) : set({ [f.id]: v });
+
+  const special = {
+    helpers: f => (
+      <fieldset className="trip-helpers">
+        <legend>{f.label}</legend>
+        {helpers.map((h, i) => (
+          <div key={i} className="ds-toolbar">
+            <Input aria-label={`Helper ${i + 1} name`} list="dl-helper" value={h} onChange={e => setHelper(i, e.target.value)} placeholder="Helper name" />
+            {helpers.length > 1 && <Button size="sm" variant="ghost" icon="x" label={`Remove helper ${i + 1}`} onClick={() => set({ helpers: helpers.filter((_, j) => j != i) })} />}
+          </div>
+        ))}
+        <Button size="sm" icon="plus" onClick={() => set({ helpers: [...helpers, ''] })}>Add helper</Button>
+      </fieldset>),
+    s3: () => <>
+      {advs.map((a, i) => (
+        <div key={i} className="trip-adv">
+          <Field label="Employee">
+            <Select aria-label={`Advance ${i + 1} employee`} value={a.emp} onChange={e => setAdv(i, { emp: e.target.value })} placeholder="— select —" options={people.map(p => ({ value: p, label: p }))} />
+          </Field>
+          <TextField label="Amount" type="number" step="any" min={0} value={a.amt} onChange={e => setAdv(i, { amt: e.target.value })} />
+          <TextField label="Date & time" type="datetime-local" value={a.at} onChange={e => setAdv(i, { at: e.target.value })} />
+          <TextField label="Comments" value={a.note} onChange={e => setAdv(i, { note: e.target.value })} />
+          <Button size="sm" variant="ghost" icon="x" label={`Remove advance ${i + 1}`} onClick={() => set({ advs: advs.filter((_, j) => j != i) })} />
+        </div>
+      ))}
+      {!people.length && <p className="app-hint">Enter the driver, sales representative or helper names to choose an employee here.</p>}
+      <Button size="sm" icon="plus" onClick={() => set({ advs: [...advs, { ...blankAdvance(), at: nowLocal() }] })}>Add advance</Button>
+      <p className="app-hint">Advances are recovered from the employee's salary on pay day (Employees → Monthly payroll).</p>
+    </>,
+    s4: () => <TripSummary trip={t} />,
+  };
+  const section = (sec, body) => sec.id == 's3'
+    ? <Section id={'trip-' + sec.id} title={sec.title} collapsible open={advOpen} onToggle={setAdvOpen} summary={advs.length ? `${advs.length} advance${advs.length > 1 ? 's' : ''} · ${money(advTotal)}` : 'none'}>{body}</Section>
+    : <Section id={'trip-' + sec.id} title={sec.title} note={sec.note}>{body}</Section>;
+
   return (
     <div className="trip-fields">
       <TripDatalists />
-      <Section id="trip-s1" title="1. Vehicle details">
-        <Grid variant="form">
-          {txt('vtype', 'Vehicle type', { list: 'dl-vtype', placeholder: 'Truck, Tempo…' })}
-          {txt('vno', 'Vehicle number', { list: 'dl-vno' })}
-          {txt('dep', 'Departed date & time', { type: 'datetime-local' })}
-          {txt('arr', 'Stock arrival date & time', { type: 'datetime-local' })}
-          {txt('driver', 'Driver name', { list: 'dl-driver' })}
-          {txt('sales', 'Sales representative', { list: 'dl-sales' })}
-          {txt('cash', 'Trip expense cash', { type: 'number', step: 'any', min: 0, hint: 'Cash in Hand for Trip Expenses' })}
-        </Grid>
-        <fieldset className="trip-helpers">
-          <legend>Helper / labour names</legend>
-          {helpers.map((h, i) => (
-            <div key={i} className="ds-toolbar">
-              <Input aria-label={`Helper ${i + 1} name`} list="dl-helper" value={h} onChange={e => setHelper(i, e.target.value)} placeholder="Helper name" />
-              {helpers.length > 1 && <Button size="sm" variant="ghost" icon="x" label={`Remove helper ${i + 1}`} onClick={() => set({ helpers: helpers.filter((_, j) => j != i) })} />}
-            </div>
-          ))}
-          <Button size="sm" icon="plus" onClick={() => set({ helpers: [...helpers, ''] })}>Add helper</Button>
-        </fieldset>
-      </Section>
-
-      <Section id="trip-s2" title="2. Transport / trip expenses" note="These are deducted from the trip expense cash in the summary below.">
-        <Grid variant="form">
-          {EXPENSE_FIELDS.map(([k, l]) => txt(k, l, { type: 'number', step: 'any', min: 0 }))}
-          {txt('comments', 'Comments')}
-        </Grid>
-      </Section>
-
-      <Section id="trip-s3" title="3. Employee advance payment during trip" collapsible open={advOpen} onToggle={setAdvOpen}
-        summary={advs.length ? `${advs.length} advance${advs.length > 1 ? 's' : ''} · ${money(advTotal)}` : 'none'}>
-        {advs.map((a, i) => (
-          <div key={i} className="trip-adv">
-            <Field label="Employee">
-              <Select aria-label={`Advance ${i + 1} employee`} value={a.emp} onChange={e => setAdv(i, { emp: e.target.value })} placeholder="— select —" options={people.map(p => ({ value: p, label: p }))} />
-            </Field>
-            <TextField label="Amount" type="number" step="any" min={0} value={a.amt} onChange={e => setAdv(i, { amt: e.target.value })} />
-            <TextField label="Date & time" type="datetime-local" value={a.at} onChange={e => setAdv(i, { at: e.target.value })} />
-            <TextField label="Comments" value={a.note} onChange={e => setAdv(i, { note: e.target.value })} />
-            <Button size="sm" variant="ghost" icon="x" label={`Remove advance ${i + 1}`} onClick={() => set({ advs: advs.filter((_, j) => j != i) })} />
-          </div>
-        ))}
-        {!people.length && <p className="app-hint">Enter the driver, sales representative or helper names in section 1 to choose an employee here.</p>}
-        <Button size="sm" icon="plus" onClick={() => set({ advs: [...advs, { ...blankAdvance(), at: nowLocal() }] })}>Add advance</Button>
-        <p className="app-hint">Advances are recovered from the employee's salary on pay day (Employees → Monthly payroll).</p>
-      </Section>
-
-      <Section id="trip-s4" title="4. Trip expense summary"><TripSummary trip={t} /></Section>
+      <ConfiguredForm formId="trip" controlled={{ values: t, onChange: change }} special={special} renderSection={section} idFor={f => 'trip-' + (f.custom ? 'x-' : '') + f.id} />
     </div>
   );
 }
@@ -148,6 +138,7 @@ export const tripColumns = (getTrip, cfg) => [
   { key: 'texp', header: 'Trip exp.', num: true, render: r => { const t = getTrip(r); return t ? fm(tripExpense(t, cfg)) : ''; } },
   { key: 'tbal', header: 'Cash balance', num: true, render: r => { const t = getTrip(r); if (!t) return ''; const b = tripBalance(t, cfg); return <span className={b < 0 ? 'ds-text-danger' : undefined}>{signed(b).replace('₹', '')}</span>; } },
   { key: 'tadv', header: 'Advances', num: true, render: r => { const t = getTrip(r); return t ? fm(tripAdvances(t)) : ''; } },
+  ...(cfg ? customColumns(cfg, 'trip', getTrip) : []),
 ];
 
 /** dir: 'in' | 'out' | undefined (all). unlinked: only trips not linked to an entry. */

@@ -439,3 +439,55 @@ test('formulas: stock, purchase, customer balance, payroll and outward use the c
   near(dm.recon(D, o).exG, 247); dm.setFormula(D.cfg, 'outward.expectedWeight', 'lg-rg-damage*2'); near(dm.recon(D, o).exG, 244, 'damage counted twice');
   near(dm.tripBalance({ cash: 1000, fuel: 300 }, D.cfg), 700); dm.setFormula(D.cfg, 'trip.balance', 'cash-expense-advances'); near(dm.tripBalance({ cash: 1000, fuel: 300, advs: [{ amt: 100 }] }, D.cfg), 600);
 });
+
+test('forms: default layout, relabel, hide, require, core fields protected, reset', () => {
+  const D = fresh(), c = D.cfg, ids = f => dm.resolveForm(c, f).sections.flatMap(x => x.fields.map(y => y.id));
+  assert.deepEqual(ids('inward'), ['date', 'type', 'name', 'kg', 'crates', 'rate', 'supplier', 'route', 'phone', 'addr', 'paid']);
+  assert.ok(!c.forms, 'nothing is stored until a form is changed');
+  assert.ok(dm.setFieldProp(c, 'inward', 'rate', 'label', 'Buying rate per kg').ok);
+  assert.equal(dm.resolveForm(c, 'inward').sections[0].fields.find(f => f.id == 'rate').label, 'Buying rate per kg');
+  assert.match(dm.setFieldProp(c, 'inward', 'rate', 'label', '  ').error, /label/);
+  assert.ok(dm.setFieldProp(c, 'inward', 'addr', 'hidden', true).ok); assert.ok(!ids('inward').includes('addr'));
+  assert.match(dm.setFieldProp(c, 'inward', 'kg', 'hidden', true).error, /needed by the app/);
+  assert.match(dm.setFieldProp(c, 'inward', 'kg', 'type', 'text').error, /built-in/);
+  assert.ok(dm.setFieldProp(c, 'inward', 'phone', 'required', true).ok);
+  assert.match(dm.requiredError(c, 'inward', { phone: '' }), /Phone number is required/); assert.equal(dm.requiredError(c, 'inward', { phone: '98' }), '');
+  assert.ok(dm.isFormCustomised(c, 'inward')); assert.ok(!dm.isFormCustomised(c, 'outward'));
+  dm.resetForm(c, 'inward'); assert.ok(ids('inward').includes('addr') && dm.resolveForm(c, 'inward').sections[0].fields.find(f => f.id == 'rate').label == 'Purchase price / kg');
+});
+
+test('forms: sections and fields can be added, moved, ordered and removed', () => {
+  const D = fresh(), c = D.cfg, form = () => dm.resolveForm(c, 'inward', { all: true }), sec = id => form().sections.find(s => s.id == id);
+  const s2 = dm.addSection(c, 'inward', 'Charges'); assert.ok(s2.ok); assert.match(dm.addSection(c, 'inward', ' ').error, /section name/);
+  const f = dm.addField(c, 'inward', { label: 'Loading charge', type: 'number', section: s2.id }); assert.ok(f.ok); assert.equal(f.id, 'loading_charge');
+  assert.equal(dm.addField(c, 'inward', { label: 'Loading charge', type: 'text' }).id, 'loading_charge_2', 'ids stay unique');
+  assert.deepEqual(sec(s2.id).fields.map(x => x.id), ['loading_charge']);
+  assert.match(dm.addField(c, 'inward', { label: 'Grade', type: 'select' }).error, /choices/);
+  const g = dm.addField(c, 'inward', { label: 'Grade', type: 'select', options: 'A, B ,C' }); assert.deepEqual(sec('main').fields.find(x => x.id == g.id).options, ['A', 'B', 'C']);
+  assert.match(dm.addField(c, 'inward', { label: 'Total', type: 'formula', formula: 'kg*oops' }).error, /Unknown name/);
+  assert.ok(dm.addField(c, 'inward', { label: 'Landed cost', type: 'formula', formula: 'kg*rate+loading_charge', section: s2.id }).ok);
+  assert.ok(dm.moveFieldToSection(c, 'inward', 'paid', s2.id).ok); assert.ok(sec(s2.id).fields.some(x => x.id == 'paid') && !sec('main').fields.some(x => x.id == 'paid'));
+  assert.ok(dm.moveField(c, 'inward', 'paid', -1).ok); assert.equal(sec(s2.id).fields.findIndex(x => x.id == 'paid'), 1, 'moved up one place');
+  assert.ok(dm.moveSection(c, 'inward', s2.id, -1).ok); assert.equal(form().sections[0].id, s2.id); assert.ok(dm.renameSection(c, 'inward', s2.id, 'Money').ok); assert.equal(sec(s2.id).title, 'Money');
+  assert.match(dm.removeField(c, 'inward', 'kg').error, /Built-in/); assert.match(dm.removeSection(c, 'inward', 'main').error, /Built-in/);
+  assert.ok(dm.removeField(c, 'inward', g.id).ok); assert.ok(dm.removeSection(c, 'inward', s2.id).ok);
+  assert.ok(sec('main').fields.some(x => x.id == 'paid' && x) && sec('main').fields.some(x => x.id == 'loading_charge'), 'fields of a deleted section move to the first section');
+  const T = n => dm.resolveForm(c, 'trip', { all: true }).sections.find(s => s.id == n);
+  assert.match(dm.moveFieldToSection(c, 'trip', 'fuel', 's3').error, /fixed block/); assert.ok(T('s3').fixed && dm.renameSection(c, 'trip', 's3', 'Advances').ok);
+});
+
+test('forms: custom values are saved on the record; calculated fields use the form numbers; required and list columns', () => {
+  const D = fresh(), c = D.cfg;
+  dm.addField(c, 'inward', { label: 'Loading charge', type: 'number' }); dm.addField(c, 'inward', { label: 'Grade', type: 'select', options: 'A,B' });
+  dm.addField(c, 'inward', { label: 'Insured', type: 'checkbox' }); dm.addField(c, 'inward', { label: 'Landed cost', type: 'formula', formula: 'kg*rate+loading_charge' });
+  dm.setFieldProp(c, 'inward', 'grade', 'required', true); dm.setFieldProp(c, 'inward', 'landed_cost', 'showInList', true);
+  assert.match(dm.requiredError(c, 'inward', { x_grade: '' }), /Grade is required/);
+  const vals = { date: today, name: 'Papaya', kg: '100', rate: '12', supplier: 'Ravi', x_loading_charge: '250', x_grade: 'A', x_insured: 'on' };
+  assert.deepEqual(dm.extrasFrom(c, 'inward', vals), { loading_charge: 250, grade: 'A', insured: true, landed_cost: 1450 });
+  const r = dm.addInward(D, vals); assert.ok(r.ok); assert.equal(D.inw[0].x.landed_cost, 1450); assert.equal(D.inw[0].x.grade, 'A');
+  assert.deepEqual(dm.listFields(c, 'inward').map(f => f.id), ['landed_cost']); assert.equal(dm.showValue(dm.listFields(c, 'inward')[0], 1450), '1,450');
+  assert.equal(dm.extrasFrom(c, 'outward', { date: today }), undefined, 'a form with no custom fields saves no extras');
+  dm.addField(c, 'trip', { label: 'Permit no.', type: 'text' }); const t = dm.tripFromForm('in', { vno: 'ka1', x: { permit_no: 'P-9' } }, c); assert.equal(t.x.permit_no, 'P-9');
+  dm.addField(c, 'employee', { label: 'Blood group', type: 'text' }); dm.addEmployee(D, { name: 'Dan', x_blood_group: 'O+' }); assert.equal(D.emp[0].x.blood_group, 'O+');
+  dm.setFieldProp(c, 'inward', 'grade', 'hidden', true); assert.equal(dm.extrasFrom(c, 'inward', vals).grade, undefined, 'hidden custom fields are not saved');
+});

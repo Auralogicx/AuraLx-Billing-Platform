@@ -3,6 +3,7 @@ import { uid, r2, nk, monthOf, ld } from './format.js';
 import { tripDate } from './transport.js';
 import { isLastSuperAdmin } from './access.js';
 import { calcFormula } from './formulas.js';
+import { extrasFrom } from './forms.js';
 
 const isRecovery = a => a.kind == 'recovery';
 
@@ -74,7 +75,9 @@ export function undoSalary(D, empId, m) {
 export function addEmployee(D, f) {
   const name = String(f.name || '').trim();
   if (!name) return { error: 'Enter employee name' };
-  D.emp.push({ id: uid(), name, phone: f.phone || '', idt: f.idt || '', idn: f.idn || '', addr: f.addr || '', role: f.role || 'Driver', desig: f.desig || '', annual: +f.annual || 0, monthly: +f.monthly || 0, pin: f.pin || '' });
+  const e = { id: uid(), name, phone: f.phone || '', idt: f.idt || '', idn: f.idn || '', addr: f.addr || '', role: f.role || 'Driver', desig: f.desig || '', annual: +f.annual || 0, monthly: +f.monthly || 0, pin: f.pin || '' };
+  const x = extrasFrom(D.cfg, 'employee', f); if (x) e.x = x;
+  D.emp.push(e);
   return { ok: true, keys: ['emp'], message: 'Employee added' };
 }
 

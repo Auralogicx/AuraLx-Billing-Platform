@@ -3,8 +3,9 @@ import { useRef, useState } from 'react';
 import { Card, DataTable, Button, ConfirmButton, Grid, TextField, SelectField, Input, CommitInput, Select, Badge } from '@auralx/design-system';
 import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
-import { ROLES, ID_TYPES, addEmployee, updateEmployee, deleteEmployee, addAdvance, payroll, employeeAdvances, advanceAccount, netPay, paySalary, undoSalary, fm, ld, r2 } from '../domain/index.js';
-import { formValues } from '../components/common.jsx';
+import { ROLES, ID_TYPES, addEmployee, updateEmployee, deleteEmployee, addAdvance, payroll, employeeAdvances, advanceAccount, netPay, paySalary, undoSalary, requiredError, fm, ld, r2 } from '../domain/index.js';
+import { formValues, customColumns } from '../components/common.jsx';
+import { ConfiguredForm } from '../components/ConfiguredForm.jsx';
 
 export function Employees() {
   const { D, commit } = useStore();
@@ -16,9 +17,10 @@ export function Employees() {
 
   const salary = which => {
     const f = form.current, a = f.annual, m = f.monthly;
+    if (!a || !m) return;
     if (which == 'annual') m.value = a.value ? r2(a.value / 12) : ''; else a.value = m.value ? r2(m.value * 12) : '';
   };
-  const add = e => { e.preventDefault(); if (run(addEmployee(D, formValues(form.current)))) form.current.reset(); };
+  const add = e => { e.preventDefault(); const v = formValues(form.current), bad = requiredError(D.cfg, 'employee', v); if (bad) return toast(bad); if (run(addEmployee(D, v))) form.current.reset(); };
   const upd = (e, k, numeric) => v => { const r = updateEmployee(D, e.id, k, v, numeric); if (r.error) toast(r.error); commit(r.keys || []); };
   const inp = (k, type) => e => <CommitInput type={type} aria-label={k} value={e[k] ?? ''} onCommit={upd(e, k, type == 'number')} />;
   const sel_ = (k, opts) => e => <Select aria-label={k} value={e[k] || ''} onChange={ev => upd(e, k)(ev.target.value)} options={opts} />;
@@ -30,19 +32,8 @@ export function Employees() {
   return (
     <div className="app-section">
       <Card title="Add employee" subtitle="Admin and Super Admin (Owner) have full control. Driver, Sales Person and Accountant see only their own screens. Login turns on once a Super Admin has a PIN.">
-        <form ref={form} onSubmit={add}>
-          <Grid variant="form">
-            <TextField id="emp-name" name="name" label="Name" />
-            <TextField name="phone" label="Phone number" />
-            <SelectField name="idt" label="ID type" options={ID_TYPES} />
-            <TextField name="idn" label="ID number" />
-            <TextField name="addr" label="Address" />
-            <SelectField id="emp-role" name="role" label="Role" options={ROLES} />
-            <TextField name="desig" label="Designation" />
-            <TextField name="annual" label="Annual salary" type="number" onInput={() => salary('annual')} />
-            <TextField name="monthly" label="Monthly salary" type="number" onInput={() => salary('monthly')} />
-            <TextField id="emp-pin" name="pin" label="Login PIN (optional)" type="password" inputMode="numeric" autoComplete="new-password" />
-          </Grid>
+        <form ref={form} onSubmit={add} onInput={e => { if (e.target.name == 'annual' || e.target.name == 'monthly') salary(e.target.name); }}>
+          <ConfiguredForm formId="employee" />
           <Button type="submit" variant="primary" icon="plus" style={{ marginTop: 'var(--space-3)' }}>{L('addEmp')}</Button>
         </form>
       </Card>
@@ -54,6 +45,7 @@ export function Employees() {
           { key: 'addr', header: 'Address', render: inp('addr') }, { key: 'role', header: 'Role', render: sel_('role', ROLES) },
           { key: 'desig', header: 'Designation', render: inp('desig') }, { key: 'annual', header: 'Annual ₹', render: inp('annual', 'number') },
           { key: 'monthly', header: 'Monthly ₹', render: inp('monthly', 'number') }, { key: 'pin', header: 'PIN', render: inp('pin', 'password') },
+          ...customColumns(D.cfg, 'employee'),
           { key: 'x', header: '', actions: true, render: e => <ConfirmButton label={`Delete ${e.name}`} onConfirm={() => { const r = deleteEmployee(D, e.id); if (r.error) toast(r.error); else commit(r.keys); }} /> },
         ]} />
       </Card>

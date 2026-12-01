@@ -291,6 +291,42 @@ T('mobile: bottom menu bar on phones, side menu on iPad landscape, decimal keypa
   assert((await p.request.get(p.base + 'manifest.webmanifest')).ok(), 'manifest is served');
 });
 
+T('settings: Forms tab relabels, adds sections and fields, formulas, required, register column, hide; the form follows', async p => {
+  await p.goto(p.base + '#/settings'); await p.getByRole('tab', { name: 'Forms' }).click(); await p.waitForURL('**/settings/forms');
+  await p.getByLabel('Form to configure').waitFor();
+  const lab = p.getByLabel('Label of rate'); await lab.fill('Buying rate per kg'); await lab.press('Tab');
+  await p.getByLabel('New section name').fill('Charges'); await p.getByRole('button', { name: 'Add section' }).click(); await toast(p, 'Section added');
+  const addField = async (label, type, extra = {}) => {
+    await p.getByLabel('New field label').fill(label); await p.getByLabel('New field type').selectOption({ label: type }); await p.getByLabel('New field section').selectOption({ label: 'Charges' });
+    if (extra.formula) await p.getByLabel('New field formula').fill(extra.formula);
+    await p.getByRole('button', { name: 'Add field' }).click(); await toast(p, extra.err || 'Field added');
+  };
+  await addField('Loading charge', 'Number');
+  await addField('Landed cost', 'Calculated', { formula: 'kg*oops', err: 'Unknown name' });
+  await addField('Landed cost', 'Calculated', { formula: 'kg*rate+loading_charge' });
+  await p.getByLabel('List landed_cost').check(); await p.getByLabel('Require loading_charge').check();
+  await p.getByLabel('Show addr').uncheck();
+  assert(await p.getByLabel('Show kg').isDisabled(), 'a field the app needs cannot be hidden');
+  await p.getByLabel('Form to configure').selectOption({ label: 'Transport details (inward and outward)' });
+  await p.getByLabel('New field label').fill('Permit no.'); await p.getByRole('button', { name: 'Add field' }).click(); await toast(p, 'Field added');
+
+  await p.goto(p.base + '#/stock/inward');
+  assert(await p.getByRole('heading', { name: 'Charges', exact: true }).count() == 1, 'new section heading');
+  assert(await p.getByLabel('Buying rate per kg').count() == 1 && await p.getByLabel('Purchase price / kg').count() == 0, 'relabelled field');
+  assert(await p.getByLabel('Address', { exact: true }).count() == 0, 'hidden field is gone');
+  assert(await p.locator('#trip-x-permit_no').count() == 1, 'custom field appears in the transport section');
+  await p.locator('[name="name"]').first().fill('Papaya'); await p.locator('[name="kg"]').fill('100'); await p.locator('[name="rate"]').fill('12'); await p.locator('[name="supplier"]').fill('Ravi');
+  assert((await p.locator('#f-inward-landed_cost').innerText()) == '1,200', 'calculated field follows the form: ' + await p.locator('#f-inward-landed_cost').innerText());
+  await p.getByRole('button', { name: 'Save inward stock' }).click(); await toast(p, 'Loading charge is required');
+  await p.locator('#f-inward-loading_charge').fill('250'); await p.locator('#trip-x-permit_no').fill('P-9'); await p.locator('#trip-vno').fill('ka05');
+  assert((await p.locator('#f-inward-landed_cost').innerText()) == '1,450', 'recalculates');
+  await p.getByRole('button', { name: 'Save inward stock' }).click(); await toast(p, 'Inward stock saved');
+  const rec = await D(p, () => ({ x: window.__billing.store.D.inw[0].x, t: window.__billing.store.D.trip[0].x }));
+  assert(rec.x.loading_charge == 250 && rec.x.landed_cost == 1450 && rec.t.permit_no == 'P-9', 'custom values saved with the records: ' + JSON.stringify(rec));
+  const reg = p.locator('.ds-card', { has: p.getByRole('heading', { name: 'Inward register' }) });
+  assert(await reg.getByRole('columnheader', { name: 'Landed cost' }).count() == 1 && (await reg.locator('tbody tr').first().innerText()).includes('1,450'), 'custom column in the register');
+});
+
 T('roles: login lock, PIN check, role menus', async p => {
   await p.evaluate(() => {
     localStorage.bb_emp = JSON.stringify([{ id: 'sa', name: 'Owner', role: 'Super Admin', pin: '1111' }, { id: 'sp', name: 'Ram', role: 'Sales Person', pin: '2222' }, { id: 'ac', name: 'Acc', role: 'Accountant', pin: '3333' }]);
