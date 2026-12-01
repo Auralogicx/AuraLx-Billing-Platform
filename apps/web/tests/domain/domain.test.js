@@ -1,0 +1,311 @@
+/*
+ * Domain behaviour tests. Port of the v8 harness (tests/run.js) to the pure domain layer,
+ * plus the golden baseline: the same scenario must produce exactly tests/baseline.json.
+ *   node --test apps/web/tests/domain/
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import * as dm from '../../src/domain/index.js';
+import { fresh, cust, bill, editBill } from './helpers.js';
+
+const near = (a, b, msg, e = 0.005) => assert.ok(Math.abs(a - b) <= e, `${msg}: expected ${b}, got ${a}`);
+const today = dm.ld();
+
+test('boot: default config, products and seed customers', () => {
+  const D = fresh();
+  assert.equal(D.cfg.next, 1924); assert.equal(D.prod.length, 1); assert.equal(D.cust.length, 13);
+  assert.deepEqual(D.cfg.foot.map(f => f.id), ['tot', 'disc', 'old', 'gt', 'paid', 'bal', 'tc', 'rc', 'cb']);
+});
+
+test('formula engine ev(): precedence, parens, unary minus, sum(), divide by zero, junk', () => {
+  const sc = { a: 2, b: 3, c: 0 }, sum = id => ({ am: 100 }[id] || 0);
+  assert.equal(dm.ev('a+b*2', sc, sum), 8); assert.equal(dm.ev('(a+b)*2', sc, sum), 10);
+  assert.equal(dm.ev('-a+b', sc, sum), 1); assert.equal(dm.ev('sum(am)*0.02', sc, sum), 2);
+  assert.equal(dm.ev('a/c', sc, sum), 0); assert.equal(dm.ev('unknown*5', sc, sum), 0);
+  assert.equal(dm.ev('1/3', sc, sum), 0.33); assert.equal(dm.ev('', sc, sum), 0);
+});
+
+test('calc(): default bill sheet maths (crate wt, net wt, amount, totals, crates)', () => {
+  const D = fresh(), b = dm.newBill(D);
+  b.rows = [{ item: 'p1', cr: 10, gw: 250, rt: 20 }, { item: 'p1', cr: 5, gw: 110, rt: 25 }];
+  b.f = { disc: 100, old: 500, paid: 3000, rc: 4 }; dm.calc(D, b);
+  assert.deepEqual([b.rows[0].lw, b.rows[0].nw, b.rows[0].am], [20, 230, 4600]);
+  assert.deepEqual([b.rows[1].lw, b.rows[1].nw, b.rows[1].am], [10, 100, 2500]);
+  assert.deepEqual([b.f.tot, b.f.gt, b.f.bal, b.f.tc, b.f.cb], [7100, 7500, 4500, 15, 11]);
+  assert.deepEqual([b.kg, b.cr, b.amt, b.billed, b.paid, b.bal, b.disc], [330, 15, 7100, 7000, 3000, 4500, 100]);
+});
+
+test('saveBill(): validation (customer, outward entry, discount, empty rows)', () => {
+  const D = fresh(), c = cust(D, 'VALID');
+  let B = dm.newBill(D); assert.match(dm.saveBill(D, null, B).error, /customer/);
+  B = dm.newBill(D); B.cust = c.id; assert.match(dm.saveBill(D, null, B).error, /outward/);
+  B = dm.newBill(D); B.cust = c.id; B.out = 'store'; B.rows = [{ item: 'p1', cr: 1, gw: 10, rt: 10 }]; B.f = { disc: 999 }; dm.calc(D, B);
+  assert.match(dm.saveBill(D, null, B).error, /Discount/);
+  B = dm.newBill(D); B.cust = c.id; B.out = 'store'; assert.match(dm.saveBill(D, null, B).error, /at least one item/);
+  assert.equal(D.bills.length, 0);
+});
+
+test('saveBill(): saves, numbers, month storage key, strips empty rows', () => {
+  const D = fresh(), c = cust(D, 'SAVE');
+  const B = dm.newBill(D); B.cust = c.id; B.out = 'store';
+  B.rows = [{ item: 'p1', cr: 2, gw: 50, rt: 10 }, {}, {}]; B.f = { paid: 100, old: 0 }; dm.calc(D, B);
+  const res = dm.saveBill(D, null, B), b = res.bill;
+  assert.equal(String(b.no), '1924'); assert.equal(D.cfg.next, 1925); assert.equal(b.rows.length, 1);
+  assert.deepEqual([b.billed, b.paid], [460, 100]);
+  assert.ok(res.keys.includes('bills-' + b.date.slice(0, 7)) && res.keys.includes('cfg'));
+  assert.equal(dm.valueFor(D, 'bills-' + b.date.slice(0, 7)).length, 1);
+  near(dm.bal(D, c), 360, 'customer balance');
+});
+
+test('bal(): opening + bills - payments; ledger running balance', () => {
+  const D = fresh(), c = cust(D, 'BAL', { open: 1000 });
+  bill(D, null, c, [{ cr: 1, gw: 52, rt: 10 }], { paid: 0 });
+  D.pay.push({ id: dm.uid(), date: today, cust: c.id, amt: 300, note: '' });
+  near(dm.bal(D, c), 1200, 'balance');
+  const L = dm.ledgerRows(D, c); near(L[L.length - 1].r, 1200, 'ledger closing');
+});
+
+test('second bill carries old balance; editing first bill shifts later bill (shiftLater)', () => {
+  const D = fresh(), c = cust(D, 'SHIFT');
+  const b1 = bill(D, null, c, [{ cr: 1, gw: 102, rt: 10 }], { paid: 0 });
+  const b2 = bill(D, null, c, [{ cr: 1, gw: 52, rt: 10 }], { paid: 0 });
+  assert.deepEqual([b2.f.old, b2.f.gt, b2.f.bal], [1000, 1500, 1500]);
+  editBill(D, null, b1.id, B => { B.f.paid = 400; });
+  const n2 = D.bills.find(b => b.id === b2.id);
+  assert.deepEqual([n2.f.old, n2.f.gt, n2.f.bal], [600, 1100, 1100]);
+  near(dm.bal(D, c), 1100, 'balance after edit');
+});
+
+test('edit moves bill to another customer: both customers stay correct', () => {
+  const D = fresh(), a = cust(D, 'A'), b = cust(D, 'B');
+  const b1 = bill(D, null, a, [{ cr: 1, gw: 102, rt: 10 }], { paid: 0 });
+  editBill(D, null, b1.id, B => { dm.setBillCustomer(D, B, b.id); });
+  near(dm.bal(D, a), 0, 'old customer'); near(dm.bal(D, b), 1000, 'new customer');
+});
+
+test('saveStamp(): bills saved in the same millisecond still get increasing save times', () => {
+  const D = fresh(), c = cust(D, 'SAME');
+  const ts = [1, 2, 3].map(() => bill(D, null, c, [{ cr: 1, gw: 12, rt: 10 }], {}).t);
+  assert.ok(ts[0] < ts[1] && ts[1] < ts[2], 'strictly increasing: ' + ts);
+  assert.equal(D.bills[2].f.old, 200, 'third bill carries both earlier bills');
+});
+
+test('receiveBillPayment(): cap at due, log, shifts later bills', () => {
+  const D = fresh(), c = cust(D, 'PAY');
+  const b = bill(D, null, c, [{ cr: 1, gw: 102, rt: 10 }], { paid: 0 });
+  const later = bill(D, null, c, [{ cr: 1, gw: 12, rt: 10 }], {});
+  assert.match(dm.receiveBillPayment(D, null, b.id, 5000).error, /more than/);
+  assert.equal(b.paid, 0);
+  const r = dm.receiveBillPayment(D, null, b.id, 250, 'cash');
+  assert.ok(r.ok); assert.deepEqual([b.paid, b.f.paid, b.bal], [250, 250, 750]); assert.equal(b.pl.length, 1);
+  assert.equal(later.f.old, 750, 'later bill old balance shifted');
+  near(dm.bal(D, c), 850, 'customer balance');
+  assert.match(dm.receiveBillPayment(D, null, b.id, 0).error, /amount/);
+});
+
+test('dashboard payment: reduces balance; adjustments excluded from collections', () => {
+  const D = fresh(), c = cust(D, 'DP');
+  bill(D, null, c, [{ cr: 1, gw: 102, rt: 10 }], { paid: 0 });
+  assert.match(dm.addCustomerPayment(D, c.id, { amt: 0 }).error, /amount/);
+  const r = dm.addCustomerPayment(D, c.id, { date: today, amt: 400 });
+  assert.match(r.message, /Remaining ₹600/);
+  near(dm.bal(D, c), 600, 'balance'); near(dm.prevColl(D, today, today), 400, 'collection');
+  D.pay.push({ id: dm.uid(), date: today, cust: c.id, amt: 100, note: 'Balance adjustment' });
+  near(dm.prevColl(D, today, today), 400, 'adjustment not collected'); near(dm.bal(D, c), 500, 'adjustment reduces balance');
+  assert.match(dm.addCustomerPayment(D, c.id, { amt: 900 }).message, /overpaid/);
+});
+
+test('stock: stk() = inward - sold; crOut() = issued - returned crates', () => {
+  const D = fresh(), c = cust(D, 'STK');
+  D.inw.push({ id: dm.uid(), date: today, prod: 'p1', kg: 1000, cr: 50, sup: 's', rate: 10, total: 10000, paid: 0 });
+  bill(D, null, c, [{ cr: 10, gw: 320, rt: 10 }], { rc: 3 });
+  near(dm.stk(D, 'p1'), 700, 'stock'); near(dm.sold(D, 'p1'), 300, 'sold'); near(dm.crOut(D, c.id), 7, 'crates');
+  near(dm.emptyCratesInStore(D), 43, 'empty crates in store');
+});
+
+test('addInward(): creates product and supplier, payable balance, linked trip', () => {
+  const D = fresh();
+  assert.match(dm.addInward(D, { kg: 1 }).error, /product name/);
+  const trip = dm.tripFromForm('in', { vno: 'KA05', driver: 'Dan', dadv: '200' });
+  const r = dm.addInward(D, { date: today, type: 'Papaya', name: 'Red Papaya', kg: '200', rate: '15', supplier: 'Ravi', paid: '1000' }, trip);
+  assert.ok(r.ok);
+  const pr = D.prod.find(x => x.name === 'Red Papaya'), s = D.sup.find(x => x.name === 'Ravi');
+  assert.equal(pr.type, 'Papaya'); near(dm.sbal(D, s), 2000, 'supplier balance'); near(dm.stk(D, pr.id), 200, 'stock in');
+  assert.equal(D.trip[0].link, D.inw[0].id, 'trip linked');
+  dm.addSupplierPayment(D, s.id, { date: today, amt: 500 }); near(dm.sbal(D, s), 1500, 'after supplier payment');
+  dm.deleteInward(D, D.inw[0].id); assert.equal(D.trip.length, 0, 'linked trip removed');
+});
+
+test('outward recon(): matched, crate mismatch, weight tolerance, cash', () => {
+  const D = fresh(), c = cust(D, 'OUT');
+  const o = { id: dm.uid(), no: 'OUT-001', date: today, prod: 'p1', vno: 'KA01', sales: 'Ram', lc: 20, lg: 500, cih: 1000 };
+  D.out.push(o);
+  bill(D, null, c, [{ cr: 15, gw: 375, rt: 10 }], { paid: 2000 }, { out: o.id });
+  Object.assign(o, { rc: 5, rg: 125, dmg: 0, ccol: 2000, cret: 3000, cex: 0, rdone: true });
+  let r = dm.recon(D, o);
+  assert.deepEqual([r.sc, r.sg, r.dc, r.dg, r.col, r.exCash, r.dm, r.ok], [15, 375, 0, 0, 2000, 3000, 0, true]);
+  assert.equal(dm.statusKey(o, r), 'pending');
+  o.rc = 4; r = dm.recon(D, o); assert.deepEqual([r.dc, r.ok], [1, false]); assert.equal(dm.statusKey(o, r), 'mismatch');
+  assert.match(dm.reconMessage(D, o, r).text, /1 crate\(s\) not accounted/);
+  o.rc = 5; o.rg = 123.5; assert.ok(dm.recon(D, o).sok, 'within tol 2');
+  o.rg = 122; assert.ok(!dm.recon(D, o).sok, 'outside tol');
+  o.rg = 125; o.cret = 2900; assert.ok(!dm.recon(D, o).cok, 'cash short');
+});
+
+test('outward approve flow: validation, numbering, mismatch needs comment, reopen', () => {
+  const D = fresh();
+  assert.match(dm.addOutward(D, null, { date: today, name: 'Banana' }).error, /vehicle/);
+  const { entry: o } = dm.addOutward(D, null, { date: today, name: 'Banana', vno: 'ka02', sales: 'Ram', lc: '10' });
+  assert.deepEqual([o.no, o.vno], ['OUT-001', 'KA02']);
+  assert.equal(dm.nextOutNo(D), 'OUT-002');
+  assert.match(dm.approveOutward(D, null, o.id, '').error, /returns first/);
+  dm.saveReturns(D, null, o.id, { rc: 3 }); assert.ok(o.rdone);
+  assert.match(dm.approveOutward(D, null, o.id, '').error, /comment/);
+  assert.ok(dm.approveOutward(D, null, o.id, 'crates lost').ok); assert.ok(o.ap.variance);
+  assert.equal(dm.statusKey(o, dm.recon(D, o)), 'approved');
+  assert.match(dm.saveReturns(D, null, o.id, { rc: 1 }).error, /approved/);
+  dm.reopenOutward(D, o.id); assert.ok(!o.ap);
+});
+
+test('settings: custom formula column + footer feed calc()', () => {
+  const D = fresh();
+  D.cfg.cols.push({ id: 'comm', label: 'Commission', t: 'f', f: 'am*0.05' });
+  D.cfg.foot.push({ id: 'tcomm', label: 'Total commission', t: 'f', f: 'sum(comm)' });
+  const b = dm.newBill(D); b.rows = [{ item: 'p1', cr: 1, gw: 102, rt: 10 }]; dm.calc(D, b);
+  assert.deepEqual([b.rows[0].comm, b.f.tcomm], [50, 50]);
+});
+
+test('mig(): old config without discount/routes is upgraded, idempotent', () => {
+  const D = fresh();
+  D.cfg.foot = D.cfg.foot.filter(f => f.id !== 'disc'); D.cfg.foot.find(f => f.id === 'gt').f = 'tot+old'; delete D.cfg.routes;
+  assert.ok(dm.mig(D.cfg)); assert.ok(D.cfg.foot.some(f => f.id === 'disc'));
+  assert.equal(D.cfg.foot.find(f => f.id === 'gt').f, 'tot+old-disc'); assert.equal(D.cfg.routes.length, 3);
+  assert.ok(!dm.mig(D.cfg));
+});
+
+test('access: login lock, role views, Sales Person edit window, last Super Admin', () => {
+  const D = fresh(), c = cust(D, 'ACC');
+  assert.ok(!dm.loginRequired(D) && dm.hasFullAccess(D, null));
+  D.emp.push({ id: 'sa', name: 'Owner', role: 'Super Admin', pin: '1111' }, { id: 'sp', name: 'Ram', role: 'Sales Person', pin: '2222' },
+    { id: 'ac', name: 'Acc', role: 'Accountant', pin: '3333' }, { id: 'dr', name: 'Dan', role: 'Driver', pin: '4444' });
+  assert.ok(dm.loginRequired(D)); assert.ok(!dm.hasFullAccess(D, null));
+  assert.deepEqual(dm.allowedViews(D, D.emp[1]), ['bill', 'bills', 'rs']);
+  assert.deepEqual(dm.allowedViews(D, D.emp[2]), ['reg', 'rs']);
+  assert.deepEqual(dm.allowedViews(D, D.emp[3]), ['rs']);
+  assert.deepEqual(dm.allowedViews(D, D.emp[0]), ['dash', 'bill', 'bills', 'cust', 'stock', 'emp', 'set']);
+  const U = D.emp[1], b = bill(D, U, c, [{ cr: 1, gw: 12, rt: 10 }], {});
+  assert.equal(b.by, 'Ram');
+  assert.ok(dm.canEdit(D, U, b)); b.date = '2000-01-01'; assert.ok(!dm.canEdit(D, U, b));
+  b.date = today; b.by = 'Someone'; assert.ok(!dm.canEdit(D, U, b));
+  assert.ok(dm.isLastSuperAdmin(D, D.emp[0]));
+  assert.match(dm.updateEmployee(D, 'sa', 'role', 'Admin').error, /Super Admin/);
+  assert.match(dm.deleteEmployee(D, 'sa').error, /Super Admin/);
+  assert.equal(dm.checkPin(D, 'sp', '9999'), null); assert.equal(dm.checkPin(D, 'sp', '2222').name, 'Ram');
+});
+
+test('access: Sales Person gets their only open outward entry picked automatically', () => {
+  const D = fresh(), U = { id: 'sp', name: 'Ram', role: 'Sales Person' };
+  D.out.push({ id: 'o1', no: 'OUT-001', date: today, sales: ' ram ' });
+  const B = dm.newBill(D); dm.autoOutward(D, U, B); assert.equal(B.out, 'o1');
+  D.out.push({ id: 'o2', no: 'OUT-002', date: today, sales: 'Ram' });
+  const B2 = dm.newBill(D); dm.autoOutward(D, U, B2); assert.equal(B2.out, undefined, 'two entries -> no auto pick');
+});
+
+test('payroll: trip and cash advances reduce net pay; salary sync', () => {
+  const D = fresh(), m = today.slice(0, 7), e = { id: 'e1', name: 'Driver Dan', role: 'Driver', monthly: 15000 };
+  D.emp.push(e);
+  D.trip.push({ id: dm.uid(), dir: 'out', date: today, driver: 'driver dan ', dadv: 500, bata: 200 });
+  D.eadv.push({ id: dm.uid(), emp: 'e1', date: today, amt: 1000, note: '' });
+  near(dm.advanceTotal(D, e, m), 1500, 'advances'); near(dm.tripBata(D, e, m), 200, 'bata'); near(dm.netPay(D, e, m), 13500, 'net');
+  dm.updateEmployee(D, 'e1', 'annual', '240000', true); assert.equal(e.monthly, 20000);
+  assert.match(dm.addEmployee(D, {}).error, /name/);
+});
+
+test('backup: export → import round trip; bills merge by id', () => {
+  const D = fresh(), c = cust(D, 'BK');
+  bill(D, null, c, [{ cr: 1, gw: 52, rt: 10 }], {});
+  const json = dm.exportBackup(D), parsed = JSON.parse(json);
+  assert.equal(parsed.app, 'billing-platform'); assert.equal(parsed.v, 1);
+  const E = dm.emptyData(); E.cfg = dm.defCfg();
+  const r = dm.importBackup(E, json);
+  assert.ok(r.ok); assert.equal(E.bills.length, 1); near(dm.bal(E, E.cust.find(x => x.name === 'BK')), 500, 'balance');
+  dm.importBackup(E, json); assert.equal(E.bills.length, 1, 'no duplicate bills');
+  assert.match(dm.importBackup(E, 'nope').error, /valid/);
+  const S = dm.emptyData(); dm.applySnapshot(S, Object.fromEntries(dm.allKeys(D).map(k => [k, dm.valueFor(D, k)])));
+  assert.equal(S.bills.length, 1, 'snapshot round trip');
+});
+
+test('reports: periods, sales report totals, outstanding and reminders', () => {
+  const D = fresh(), c = cust(D, 'REP', { due: today, mob: '9876543210' });
+  bill(D, null, c, [{ cr: 2, gw: 104, rt: 10 }], { paid: 300, disc: 20 });
+  const [f, e] = dm.repRange('month');
+  const r = dm.salesReport(D, f, e);
+  assert.deepEqual([r.totals.sales, r.totals.collected, r.totals.credit, r.totals.discount, r.totals.count], [980, 300, 680, 20, 1]);
+  const cs = dm.outstanding(D);
+  assert.equal(cs.length, 1); assert.equal(cs[0].days, 0); assert.equal(dm.dueStatus(0).label, 'Due today');
+  const rem = dm.reminders(D, cs);
+  assert.equal(rem.list.length, 1); assert.match(rem.summary, /REP \| 9876543210/);
+  assert.match(dm.waLink('98765 43210', 'hi'), /^https:\/\/wa\.me\/919876543210\?text=hi$/);
+  assert.match(dm.salesCsv(D, f, e), /^No,Date,Customer/);
+  assert.equal(dm.series(D, 'w').length, 8); assert.equal(dm.series(D, 'm').length, 6);
+});
+
+test('searchCustomers(): by name, by phone digits (3+), case-insensitive, max 6, empty gives none', () => {
+  const D = fresh(); cust(D, 'Sridevi', { mob: '98450 12345' }); cust(D, 'Ram', { mob: '+91 98765 43210' });
+  assert.deepEqual(dm.searchCustomers(D, 'sri').map(c => c.name).sort(), ['SRI MANJUNATHA', 'SRIDEVI', 'Sridevi'].sort());
+  assert.deepEqual(dm.searchCustomers(D, '98450').map(c => c.name), ['Sridevi'], 'phone prefix');
+  assert.deepEqual(dm.searchCustomers(D, '9876543210').map(c => c.name), ['Ram'], 'full number matches stored +91 form');
+  assert.deepEqual(dm.searchCustomers(D, '98'), [], 'fewer than 3 digits does not match phones');
+  assert.deepEqual(dm.searchCustomers(D, '   '), []); assert.deepEqual(dm.searchCustomers(D, 'zzz nobody'), []);
+  for (let i = 0; i < 10; i++) cust(D, 'Many ' + i);
+  assert.equal(dm.searchCustomers(D, 'many').length, 6, 'capped at 6');
+});
+
+test('comparePeriods(): yesterday, same days last week, same days last month (clamped)', () => {
+  const c = dm.comparePeriods(new Date(2026, 10, 29));            // Sun 29 Nov 2026
+  assert.deepEqual([c.today.f, c.today.e], ['2026-11-28', '2026-11-28']);
+  assert.deepEqual([c.week.f, c.week.e], ['2026-11-16', '2026-11-22']);   // Mon 23 Nov is this week's start
+  assert.deepEqual([c.month.f, c.month.e], ['2026-10-01', '2026-10-29']);
+  const m = dm.comparePeriods(new Date(2026, 2, 31));            // 31 Mar: February has 28 days
+  assert.deepEqual([m.month.f, m.month.e], ['2026-02-01', '2026-02-28']);
+  assert.equal(c.month.label, 'vs last month');
+});
+
+test('pctChange(): percent vs previous period, null when nothing to compare', () => {
+  assert.equal(dm.pctChange(1120, 1000), 12); assert.equal(dm.pctChange(950, 1000), -5);
+  assert.equal(dm.pctChange(1000, 1000), 0); assert.equal(dm.pctChange(5, 0), null); assert.equal(dm.pctChange(0, 0), null);
+  assert.equal(dm.pctChange(1, 3), -66.7);
+});
+
+/* ---------- Golden baseline (same scenario as tests/run.js) ---------- */
+test('golden baseline matches tests/baseline.json from v8', () => {
+  const D = fresh(), r2 = dm.r2;
+  const a = cust(D, 'ALPHA', { open: 250 }), b = cust(D, 'BETA');
+  D.inw.push({ id: 'i1', date: today, prod: 'p1', kg: 2000, cr: 100, sup: 's1', rate: 12, total: 24000, paid: 10000 });
+  D.sup.push({ id: 's1', name: 'Supplier' });
+  D.spay.push({ id: 'sp1', date: today, sup: 's1', amt: 4000 });
+  const o = { id: 'o1', no: 'OUT-001', date: today, prod: 'p1', vno: 'KA', sales: 'Ram', lc: 40, lg: 1000, cih: 500 };
+  D.out.push(o);
+  const b1 = bill(D, null, a, [{ cr: 10, gw: 260, rt: 18 }, { cr: 4, gw: 101.5, rt: 17.5 }], { disc: 50, paid: 2000, rc: 6 }, { out: 'o1' });
+  bill(D, null, b, [{ cr: 20, gw: 505, rt: 16 }], { paid: 7000, rc: 20 }, { out: 'o1' });
+  bill(D, null, a, [{ cr: 3, gw: 80, rt: 20 }], { paid: 0 });
+  D.pay.push({ id: 'p1', date: today, cust: a.id, amt: 1500, note: '' });
+  editBill(D, null, b1.id, B => { B.f.paid = 2500; });
+  Object.assign(o, { rc: 6, rg: 133.5, dmg: 0, ccol: 9500, cret: 10000, cex: 0, rdone: true });
+  const rc = dm.recon(D, o), bk = dm.bkt(D, today, today, 'x'), pick = (x, ks) => Object.fromEntries(ks.map(k => [k, x[k]]));
+  const bf = x => ({ no: String(x.no), f: x.f, kg: x.kg, cr: x.cr, billed: x.billed, paid: x.paid, bal: x.bal, rows: x.rows.map(r => pick(r, ['cr', 'gw', 'lw', 'nw', 'rt', 'am'])) });
+  const got = JSON.parse(JSON.stringify({
+    bills: D.bills.map(bf),
+    balances: { ALPHA: r2(dm.bal(D, a)), BETA: r2(dm.bal(D, b)) },
+    ledgerALPHA: dm.ledgerRows(D, a).map(x => [x.t, x.dr, x.cr, r2(x.r)]),
+    stock: r2(dm.stk(D, 'p1')), cratesOut: { ALPHA: dm.crOut(D, a.id), BETA: dm.crOut(D, b.id), all: dm.crOut(D) },
+    supplierBal: r2(dm.sbal(D, D.sup[0])),
+    recon: pick(rc, ['sc', 'sg', 'sn', 'exC', 'exG', 'dc', 'dg', 'col', 'dcol', 'exCash', 'dm', 'ok']),
+    today: { sales: r2(bk.s), recv: r2(bk.recv), credit: r2(bk.credit), coll: r2(bk.coll), prevColl: r2(dm.prevColl(D, today, today)) },
+    nextBillNo: D.cfg.next,
+  }));
+  const want = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../tests/baseline.json', import.meta.url)), 'utf8'));
+  assert.deepEqual(got, want);
+});

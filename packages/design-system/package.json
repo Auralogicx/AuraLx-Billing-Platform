@@ -1,0 +1,19 @@
+{
+  "name": "@auralx/design-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AuraLx design system: Figma tokens (Tokens Studio), CSS variables and React components.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./styles.css": "./src/styles/index.css",
+    "./tokens.json": "./tokens/tokens.json"
+  },
+  "scripts": {
+    "tokens": "node scripts/build-tokens.mjs"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  }
+}

@@ -1,24 +1,29 @@
 {
   "name": "billing-platform",
   "private": true,
+  "version": "1.0.0",
+  "description": "AuraLx Billing Platform: billing, ledgers, stock, outward dispatch and payroll for a fruit wholesale / cold-storage business.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "test": "node tests/run.js"
+    "dev": "npm run tokens && npm run dev -w apps/web",
+    "build": "npm run tokens && npm run build -w apps/web",
+    "preview": "npm run preview -w apps/web",
+    "tokens": "node packages/design-system/scripts/build-tokens.mjs",
+    "test": "npm run test:domain && npm run test:ui",
+    "test:domain": "node --test \"apps/web/tests/domain/*.test.js\" \"packages/design-system/tests/*.test.js\"",
+    "test:ui": "npm run build && node apps/web/tests/ui/run.mjs",
+    "test:legacy": "node tests/run.js"
   },
   "devDependencies": {
     "playwright": "^1.65.1"
-  },
-  "version": "1.0.0",
-  "description": "",
-  "main": "run.js",
-  "directories": {
-    "test": "tests"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Auralogicx/AuraLx-Billing-Platform.git"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "type": "commonjs",
   "bugs": {

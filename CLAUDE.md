@@ -1,8 +1,40 @@
 # Billing Platform — context for Claude
 
-Single-file web app (`billing-platform.html`, ~109 KB, 393 lines, minified-style long lines) for a banana cold-storage / fruit wholesale business in Bangalore: cash bills, customer ledgers, stock, transport, outward dispatch reconciliation, payroll. Vanilla JS, no build step, no libraries. Runs as a claude.ai artifact (shared DB) or as a plain file (localStorage).
+Billing app for a banana cold-storage / fruit wholesale business in Bangalore: cash bills, customer ledgers, stock, transport, outward dispatch reconciliation, payroll.
 
-## Read this first (token budget rules)
+**Two versions live in this repo:**
+- **v9 (current): React app** in `apps/web` plus the design system in `packages/design-system` (npm workspaces, Vite). New work goes here. See "React app (v9)" below.
+- **v8 (reference): `billing-platform.html`**, the single-file vanilla JS app. It is frozen as the behavioural reference. Its sections further down ("File layout" to "Regenerate the symbol map") describe v8 only.
+
+## Development rules (project standards)
+1. **Frontend:** use ReactJS, NodeJS and HTML as required.
+2. **Backend API:** .NET and C#.
+3. **API style:** follow REST conventions (resource-based URLs, standard HTTP verbs and status codes).
+4. **Reusable and configurable:** build shared components, helpers and configuration-driven behaviour; avoid hard-coded, one-off logic.
+5. **Architecture:** always follow a microservice architecture.
+6. **Design system:** use the Figma design system (its components and tokens) across the whole application or tool.
+7. ~~**Existing functionality:**~~ *(On hold: ignore this rule until the user re-enables it.)* Do not change or retest existing functionality unless the prompt asks to enhance or update it. If a change might affect existing behaviour, **ask for confirmation first**.
+8. **Test suite:** keep the test suite up to date for current and new functionality, and run it whenever functionality is added or updated.
+9. **Credit usage:** propose new rules here as needed to reduce token/credit usage, and **ask for confirmation** before adding them.
+
+> Status: rules 1, 3, 4, 6 and 8 are applied in v9. Rules 2 and 5 (.NET microservices) are prepared but not built: the frontend talks to storage only through `apps/web/src/data/adapters.js`, and `docs/api-contract.md` defines the REST contract for the services.
+
+## React app (v9): read this first
+- **Commands:** `npm run dev` · `npm run build` · `npm test` (= `test:domain` + `test:ui`) · `npm run test:domain` (fast, no browser) · `node apps/web/tests/ui/run.mjs --only=<word>` · `npm run tokens` after editing tokens · `npm run test:legacy` (v8 harness).
+- **Layers:** `apps/web/src/domain/` = pure business logic ported 1:1 from v8 (no React, no DOM). `data/` = store + storage adapters. `app/` = shell, routing, context. `pages/` and `components/` = UI built only from `@auralx/design-system`.
+- **Domain contract:** mutating functions take `(D, U?, …)` and return `{ error }` or `{ ok, keys, message }`. `keys` are the storage keys to persist (`'cfg'`, `'cust'`, `'bills-YYYY-MM'` …). In pages, call `run(result)` from `useApp()` (it toasts and commits) or `commit(keys)` from `useStore()`.
+- **v8 → v9 names:** `nb/nr`→`newBill/newRow` · `lrows`→`ledgerRows` · `savePay`→`receiveBillPayment` · `addDP`→`addCustomerPayment` · `addP`→`addLedgerPayment` · `addI`→`addInward` · `addSP`→`addSupplierPayment` · `fp`→`findOrCreateProduct` · `addO/saveRet/appr`→`addOutward/saveReturns/approveOutward` · `skey/ost`→`statusKey/statusBadges` · `emAdv/adv/emBata`→`employeeAdvances/advanceTotal/tripBata` · `LK/FULL/lastSA`→`loginRequired/hasFullAccess/isLastSuperAdmin` · `apply/expB/impB`→`applySnapshot/exportBackup/importBackup` · `useDisc`→`applyBalanceAsDiscount`. Same names: `ev calc bal crOut stk sold sbal shiftLater saveBill recon prevColl bkt series repRange mig canEdit`.
+- **Find code:** `Grep` for the domain function name in `apps/web/src/domain/`. Page per view: `pages/<View>.jsx`. View keys, URL paths and menu groups are in `app/routes.js`. Hash routes: `#/dashboard`, `#/new-bill`, `#/stock/inward`, `#/reports/out` …
+- **Storage and backup are unchanged from v8**: same `bb_` keys, `bills-YYYY-MM` partitions and backup `{app,v:1,data}`. The CORE ids, `shiftLater` and the `ev` parser rules below apply to v9 too.
+- **v9 change to v8 behaviour:** `saveStamp` makes bill save times strictly increasing, so same-millisecond saves keep their order.
+- **Theme Studio** (`#/design-system`, `pages/DesignSystem.jsx`) edits design tokens live. Overrides are stored in `cfg.theme` = `{global, light, dark}` maps of dotted token path → value, applied by `overridesToCss` (`packages/design-system/src/theme.js`, pure and tested) in one `<style id="theme-overrides">`. Component CSS reads `--component-*` tokens. To add a themeable component: add tokens in `tokens.json` (shape under `global.component`, colours under `light/dark.component`), read them in `components.css`, run `npm run tokens`. Never write theme text into CSS without `safeOverrides`/`isSafeValue`.
+- **Dashboard** (`pages/Dashboard.jsx`): KPI tiles use `StatCard` (`trend`, `progress`, `split`); each tile's split folds under "Collection details" (`localStorage.dash_tiles`, collapsed by default). `CustomerStatement` is search-first: minimised until a name or phone is typed (`#statement-search`; no match shows "Data not found…"; `focusCustomer` from "Pay"/reports fills the search). The sections below are collapsible `Card`s (`section()` helper, `localStorage.dash_sections`, collapsed by default). UI tests that touch one of them must `expand(p, '<card id>')` first (`dash-chart`, `dash-whatsapp`, `dash-stats`, `dash-collect`).
+- **Page background:** `body` uses a fixed gradient from `component.canvas.*` (light grey in light, dark grey in dark). Cards (`.ds-card`) use `component.card.from/to/angle`: flat white in light, a medium dark grey gradient in dark. The dark theme is all charcoal greys (chrome darkest, page, cards lightest); do not set flat backgrounds on page-level wrappers or they will show as a rectangle on the gradient.
+- **Chrome:** the title band (`.ds-topbar`) and left menu (`.ds-sidebar`) are dark grey gradients driven by `component.topbar.*`, `component.sidebar.*`, `component.nav.*` tokens and the `color.charcoal` scale (same look in light and dark themes). In the dark theme the menu is flat (equal from/to, shine 0%). Each has a slim diagonal shine layer (`shine*` tokens; strength 0% turns it off). Controls placed on the band are restyled by the `.ds-topbar .ds-btn...` / `.ds-seg` rules in `components.css`; a new control there needs a rule too.
+- **UI rules:** no raw colours or new `ds-` overrides in the app. Add tokens or variants in the design system. React escapes text, so never use `dangerouslySetInnerHTML` with data. Tables use `DataTable` with `num: true` for numbers. Deletes use `ConfirmButton`. Labels come from `L(key)` (`cfg.lbl` overrides).
+- **Tests:** `npm run test:domain` must stay green, and so must the golden baseline in `apps/web/tests/domain/domain.test.js`, which reads `tests/baseline.json`. Every new feature or fix adds a domain test and, if it has UI, a `T(...)` in `apps/web/tests/ui/run.mjs`.
+
+## v8 single-file reference: token budget rules
 - **Do not Read the whole HTML.** It is ~27k tokens and many lines are 2–5 KB. Use this file, then `Grep -n` for the symbol, then `Read` with `offset`/`limit` of 1–3 lines.
 - Line numbers below are for v8 and drift after edits. Trust the **symbol name**; regenerate the map with the command at the bottom when it is stale.
 - Edit with `Edit` and a short unique `old_string` (a symbol plus a few chars). Never re-type a whole line.

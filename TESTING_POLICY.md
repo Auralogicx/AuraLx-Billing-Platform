@@ -1,6 +1,6 @@
 # Change and regression-testing policy
 
-Applies to every change to `billing-platform.html`, by a person or by Claude. A change is not done until both the existing behaviour and the new behaviour have been tested and the results are recorded.
+Applies to every change, by a person or by Claude: the React app (v9, `apps/web` + `packages/design-system`) and the v8 reference file `billing-platform.html`. A change is not done until both the existing behaviour and the new behaviour have been tested and the results are recorded.
 
 ## The rule
 1. **Old functionality must still work.** The full harness (`node tests/run.js`) passes, including the golden baseline, before the change is delivered.
@@ -39,7 +39,18 @@ Tick only the items the change could affect, and list them in the changelog entr
 - [ ] Two devices: an edit on one appears on the other within ~45 s (shared DB)
 - [ ] Login with PIN for each role shows the right menu
 
-## Running the harness
+## React app (v9)
+| Layer | Command | Covers |
+|---|---|---|
+| Domain | `npm run test:domain` (no browser, ~1 s) | All money maths, rules, roles, backup, reports, and the golden baseline against `tests/baseline.json` |
+| UI | `npm run test:ui` (builds, then Playwright) | Real user flows on the production build, XSS, persistence, v8 backup import, every view and theme, phone width |
+| Both | `npm test` | Run before delivering any change |
+
+- A logic change adds a test in `apps/web/tests/domain/domain.test.js`. A screen change adds a `T(...)` in `apps/web/tests/ui/run.mjs`. While fixing, use `--only=<word>` for UI tests and `node --test --test-name-pattern=<word> "apps/web/tests/domain/*.test.js"` for domain tests.
+- The golden baseline is shared with v8. If a domain change alters it, that is a behaviour change: log it in `CHANGELOG.md` and update `tests/baseline.json` only when intended.
+- Design-system changes: run `npm run tokens`, then the full `npm test`, and look at `#/design-system` in light and dark.
+
+## Running the v8 harness
 ```bash
 cd billing-platform
 npm i -D playwright && npx playwright install chromium   # first time on a new machine
