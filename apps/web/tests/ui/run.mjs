@@ -269,7 +269,8 @@ T('settings: Formulas tab edits a formula, refuses invalid ones, resets, and the
   assert((await p.getByTestId('trip-balance').innerText()).includes('+₹600'), 'trip summary uses the custom formula (misc not counted): ' + await p.getByTestId('trip-balance').innerText());
   await p.goto(p.base + '#/settings/formulas');
   await p.locator('.formula-row', { has: p.getByText('Total trip expenses (₹)', { exact: true }) }).getByRole('button', { name: 'Reset' }).click(); await toast(p, 'Default restored');
-  assert(await p.getByLabel('Formula for Total trip expenses (₹)').inputValue() == 'fuel+toll+load+bata+food+misc', 'reset to default');
+  await p.waitForTimeout(300); const rv = await p.getByLabel('Formula for Total trip expenses (₹)').inputValue();
+  assert(rv == 'fuel+toll+load+bata+food+misc', 'reset to default, got ' + rv);
   const nw = p.getByLabel('Formula for Net Wt'); await nw.fill('gw-lw-1'); await nw.press('Tab'); await toast(p, 'Formula saved');
   assert((await p.evaluate(() => window.__billing.store.D.cfg.cols.find(c => c.id == 'nw').f)) == 'gw-lw-1', 'bill column formula editable here too');
 });
@@ -327,24 +328,135 @@ T('settings: Forms tab relabels, adds sections and fields, formulas, required, r
   assert(await reg.getByRole('columnheader', { name: 'Landed cost' }).count() == 1 && (await reg.locator('tbody tr').first().innerText()).includes('1,450'), 'custom column in the register');
 });
 
-T('roles: login lock, PIN check, role menus', async p => {
+/* Shared by the role tests: people (saved with the old role names on purpose, to prove they are migrated), this month's advances and two bills by different people. */
+const seedPeople = async p => {
   await p.evaluate(() => {
-    localStorage.bb_emp = JSON.stringify([{ id: 'sa', name: 'Owner', role: 'Super Admin', pin: '1111' }, { id: 'sp', name: 'Ram', role: 'Sales Person', pin: '2222' }, { id: 'ac', name: 'Acc', role: 'Accountant', pin: '3333' }]);
+    const d = new Date(), m = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), day = m + '-' + String(d.getDate()).padStart(2, '0');
+    localStorage.bb_emp = JSON.stringify([
+      { id: 'sa', name: 'Owner', role: 'Super Admin', pin: '1111', monthly: 50000 }, { id: 'sp', name: 'Ram', role: 'Sales Person', pin: '2222', monthly: 15000 },
+      { id: 'ac', name: 'Acc', role: 'Accountant', pin: '3333', monthly: 25000 }, { id: 'dr', name: 'Dan', role: 'Driver', pin: '4444', monthly: 18000, desig: 'Senior driver', doj: '2025-04-01', idt: 'Aadhaar', idn: '123456789012' },
+      { id: 'lb', name: 'Hari', role: 'Labour/Helper', pin: '5555', monthly: 12000 }, { id: 'pr', name: 'Boss', role: 'Admin', pin: '6666' }]);
+    localStorage.bb_eadv = JSON.stringify([{ id: 'a1', emp: 'dr', date: day, amt: 1000, note: 'festival' }, { id: 'a0', emp: 'dr', date: '2025-06-10', amt: 4000, note: 'old' }, { id: 'r0', emp: 'dr', date: '2025-06-30', amt: 4000, note: 'Recovered from salary 2025-06', kind: 'recovery', month: '2025-06' }]);
+    localStorage.bb_cust = JSON.stringify([{ id: 'c1', name: 'RAMS CUSTOMER', mob: '', open: 0, due: '' }, { id: 'c2', name: 'BOSS CUSTOMER', mob: '', open: 0, due: '' }]);
+    const mk = (id, no, cust, by) => ({ id, no, date: day, cust, out: 'store', h: {}, rows: [{ item: 'p1', cr: 1, gw: 52, lw: 2, nw: 50, rt: 10, am: 500 }], f: { tot: 500, old: 0, gt: 500, paid: 0, bal: 500, disc: 0 }, kg: 50, cr: 1, amt: 500, billed: 500, paid: 0, bal: 500, disc: 0, t: Date.now() + no, by });
+    localStorage['bb_bills-' + m] = JSON.stringify([mk('b1', 1, 'c1', 'Ram'), mk('b2', 2, 'c2', 'Boss')]);
   });
   await p.reload();
-  await p.locator('#login-pin').waitFor();
-  const signIn = async (id, pin) => { await p.locator('#login-user').selectOption(id); await p.locator('#login-pin').fill(pin); await p.getByRole('button', { name: 'Sign in' }).click(); };
-  const menu = () => p.locator('.ds-sidebar [data-nav]').evaluateAll(l => l.map(e => e.dataset.nav));
-  await signIn('sp', '0000'); await toast(p, 'Wrong PIN');
-  await signIn('sp', '2222'); await p.locator('.ds-sidebar').waitFor();
-  assert(JSON.stringify(await menu()) === '["bill","bills","rs"]', 'sales person menu ' + await menu());
-  await p.goto(p.base + '#/settings'); await p.locator('#bill-outward').waitFor();   // not allowed -> first allowed view
-  await p.getByRole('button', { name: 'Log out' }).click();
-  await signIn('ac', '3333'); await p.locator('.ds-sidebar').waitFor();
-  assert(JSON.stringify(await menu()) === '["reg","rs"]', 'accountant menu');
-  await p.getByRole('button', { name: 'Log out' }).click();
-  await signIn('sa', '1111'); await p.locator('.ds-sidebar').waitFor();
-  assert((await menu()).length === 7, 'super admin menu');
+  await p.locator('#login-password').waitFor();
+};
+const NAMES = { sa: 'Owner', sp: 'Ram', ac: 'Acc', dr: 'Dan', lb: 'Hari', pr: 'Boss' };
+const signInAs = async (p, id, pin) => { await p.locator('#login-username').fill(NAMES[id]); await p.locator('#login-password').fill(pin); await p.getByRole('button', { name: 'Sign in' }).click(); await p.locator('.ds-sidebar').waitFor(); };
+const menuOf = p => p.locator('.ds-sidebar [data-nav]').evaluateAll(l => l.map(e => e.dataset.nav));
+const signOutUi = async p => { await p.getByRole('button', { name: 'Log out' }).click(); await p.locator('#login-password').waitFor(); };
+
+T('roles: login lock, PIN check, a menu for each role, old role names migrated', async p => {
+  await seedPeople(p);
+  await p.locator('#login-username').fill('Ram'); await p.locator('#login-password').fill('0000'); await p.getByRole('button', { name: 'Sign in' }).click(); await p.getByRole('alert').filter({ hasText: 'Incorrect username or password' }).waitFor();
+  await signInAs(p, 'sp', '2222');
+  assert(JSON.stringify(await menuOf(p)) === '["dash","bill","bills","cust","reg","rs","me"]', 'sales representative menu ' + await menuOf(p));
+  await p.goto(p.base + '#/settings'); await p.locator('.ds-card', { hasText: 'Advance taken this month' }).first().waitFor({ timeout: 100 }).catch(() => {});   // not allowed -> first allowed view
+  assert(!(await p.url()).includes('settings') || (await p.locator('h1').first().innerText()).includes('Dashboard'), 'Settings is not open to a sales representative');
+  await signOutUi(p); await signInAs(p, 'ac', '3333');
+  assert(JSON.stringify(await menuOf(p)) === '["dash","bills","cust","stock","access","me"]', 'accountant menu ' + await menuOf(p));
+  await signOutUi(p); await signInAs(p, 'pr', '6666');
+  assert(JSON.stringify(await menuOf(p)) === '["dash","bill","bills","cust","stock","emp","access","me"]', 'proprietary menu ' + await menuOf(p));
+  await signOutUi(p); await signInAs(p, 'dr', '4444'); assert(JSON.stringify(await menuOf(p)) === '["me"]', 'driver menu ' + await menuOf(p));
+  await signOutUi(p); await signInAs(p, 'lb', '5555'); assert(JSON.stringify(await menuOf(p)) === '["me"]', 'labour menu');
+  await signOutUi(p); await signInAs(p, 'sa', '1111');
+  assert(JSON.stringify(await menuOf(p)) === '["dash","bill","bills","cust","stock","emp","access","set","me"]', 'system admin menu ' + await menuOf(p));
+  assert((await D(p, () => window.__billing.store.D.emp.map(e => e.role).join())).startsWith('System Admin,Sales Representative,Accountant,Driver,Labour/Helper,Proprietary'), 'saved role names are read as the new roles');
+});
+
+T('scope: a sales representative sees only their own bills, customers and ledger; others see all', async p => {
+  await seedPeople(p);
+  await signInAs(p, 'sp', '2222'); await nav(p, 'bills'); await p.locator('.ds-table tbody tr').first().waitFor();
+  assert((await p.locator('.ds-table tbody tr').count()) == 1 && (await p.locator('.ds-table tbody').innerText()).includes('RAMS CUSTOMER'), 'own bills only');
+  await nav(p, 'cust'); await p.locator('.ds-table tbody tr').first().waitFor();
+  const names = await p.locator('.ds-table tbody input[aria-label="name"]').evaluateAll(l => l.map(e => e.value));
+  assert(names.join() == 'RAMS CUSTOMER', 'own customers only: ' + names);
+  assert(await p.getByRole('button', { name: /^Delete / }).count() == 0, 'a sales representative cannot delete customers');
+  await nav(p, 'dash'); await p.getByText('Outstanding balance', { exact: true }).waitFor();
+  assert(await p.getByRole('button', { name: 'Inventory', exact: true }).count() == 0, 'no inventory dashboard without the Stock screen');
+  assert((await p.locator('.ds-stat', { hasText: 'Today' }).first().innerText()).includes('₹500'), 'the dashboard counts only their bill (₹500, not ₹1,000)');
+  await signOutUi(p); await signInAs(p, 'ac', '3333'); await nav(p, 'bills'); await p.locator('.ds-table tbody tr').first().waitFor();
+  assert((await p.locator('.ds-table tbody tr').count()) == 2, 'an accountant sees every bill');
+});
+
+T('my pay: advances this month, salary detail, history and profile for the signed-in person only', async p => {
+  await seedPeople(p);
+  await signInAs(p, 'dr', '4444'); await p.getByText('Advance taken this month', { exact: true }).waitFor();
+  const stat = await p.locator('.ds-stat', { hasText: 'Advance taken this month' }).innerText();
+  assert(stat.includes('₹1,000') && stat.includes('1 advance'), 'this month: ' + stat);
+  assert((await p.locator('.ds-card', { hasText: 'Advances taken this month' }).innerText()).includes('festival'), 'advance listed');
+  const hist = await p.locator('.ds-card', { hasText: 'Past salaries and advances' }).innerText();
+  assert(hist.includes('Jun 2025') && hist.includes('4,000') && hist.includes('2025-06-30'), 'past salary and advance recovery shown: ' + hist.slice(0, 300));
+  const prof = await p.locator('.ds-card', { hasText: 'My profile' }).innerText();
+  assert(prof.includes('Dan') && prof.includes('Senior driver') && prof.includes('Aadhaar') && prof.includes('9012') && !prof.includes('123456789012'), 'profile with the ID masked: ' + prof);
+  assert(!(await p.locator('main').innerText()).includes('Hari'), "no one else's details");
+  await p.goto(p.base + '#/employees'); await p.getByText('Advance taken this month', { exact: true }).waitFor();   // not allowed -> back to own page
+  assert(await p.getByRole('heading', { name: 'Add employee' }).count() == 0, 'Employees is not open to a driver');
+});
+
+T('users: roles, login switch, PIN, role matrix, and extra access given by an accountant', async p => {
+  await seedPeople(p);
+  await signInAs(p, 'sa', '1111'); await nav(p, 'access'); await p.getByRole('heading', { name: 'People' }).waitFor();
+  await p.getByLabel('Active Hari').uncheck(); await p.getByRole('heading', { name: 'What each role can open' }).waitFor();
+  await p.getByLabel('Accountant can open Stock (inward and outward)').uncheck();
+  await p.getByLabel('Data scope of Accountant').selectOption('own');
+  await p.getByLabel('Role of Boss').selectOption('Accountant');
+  await signOutUi(p);
+  await p.locator('#login-username').fill('Hari'); await p.locator('#login-password').fill('5555'); await p.getByRole('button', { name: 'Sign in' }).click(); await p.getByRole('alert').filter({ hasText: 'switched off' }).waitFor();
+  await signInAs(p, 'ac', '3333'); assert(JSON.stringify(await menuOf(p)) === '["dash","bills","cust","reg","rs","access","me"]', 'the role change applies: ' + await menuOf(p));
+  await nav(p, 'access'); await p.getByRole('heading', { name: 'People' }).waitFor();
+  assert(await p.getByRole('heading', { name: 'What each role can open' }).count() == 0 && await p.getByLabel('Role of Dan').count() == 0, 'an accountant cannot change roles');
+  const row = p.locator('tr', { hasText: 'Dan' }); await row.getByRole('button', { name: 'Access' }).click();
+  await p.getByLabel('Extra access Sales & transport for Dan').check();
+  assert(await p.locator('tr', { hasText: 'Hari' }).getByRole('button', { name: 'Access' }).count() == 1, 'labour can be given access too');
+  assert(await p.locator('tr', { hasText: 'Ram' }).getByRole('button', { name: 'Access' }).count() == 0, 'but not a sales representative');
+  await signOutUi(p); await signInAs(p, 'dr', '4444');
+  assert(JSON.stringify(await menuOf(p)) === '["rs","me"]', 'the driver now has the extra screen: ' + await menuOf(p));
+});
+
+T('login screen: username and password, show / hide, errors, lock after five wrong tries, remembered username, old PINs upgraded', async p => {
+  await seedPeople(p);
+  assert(await p.getByRole('heading', { name: 'Sign in' }).count() >= 0 && await p.getByLabel('Username').count() == 1 && await p.locator('#login-password').getAttribute('type') == 'password', 'username and password fields');
+  assert(await p.locator('#login-password').evaluate(e => e === document.activeElement) || await p.locator('#login-username').evaluate(e => e === document.activeElement), 'focus starts in the form');
+  await p.getByRole('button', { name: /^Show/ }).click(); assert(await p.locator('#login-password').getAttribute('type') == 'text', 'show password'); await p.getByRole('button', { name: /^Hide/ }).click(); assert(await p.locator('#login-password').getAttribute('type') == 'password', 'hide again');
+  await p.getByRole('button', { name: 'Sign in' }).click(); await p.getByRole('alert').filter({ hasText: 'Enter your username and password' }).waitFor();
+  const tryPw = async (u, pw) => { await p.locator('#login-username').fill(u); await p.locator('#login-password').fill(pw); await p.getByRole('button', { name: 'Sign in' }).click(); };
+  await tryPw('Owner', 'nope1'); await p.getByRole('alert').filter({ hasText: 'Incorrect username or password' }).waitFor();
+  assert(await p.locator('#login-password').inputValue() == '', 'the wrong password is cleared');
+  for (let i = 0; i < 3; i++) { await tryPw('Owner', 'nope' + i); await p.waitForTimeout(150); }
+  await tryPw('Owner', 'nope9'); await p.getByRole('alert').filter({ hasText: 'Too many wrong tries' }).waitFor();
+  await tryPw('Owner', '1111'); await p.getByRole('alert').filter({ hasText: 'Too many wrong tries' }).waitFor();
+  assert(await p.locator('.ds-sidebar').count() == 0, 'still locked out even with the right password');
+  await p.evaluate(() => localStorage.removeItem('login_locks')); await p.reload(); await p.locator('#login-password').waitFor();
+  await tryPw('owner', '1111'); await p.locator('.ds-sidebar').waitFor();                      // not case-sensitive; an old plain PIN
+  const o = await D(p, () => window.__billing.store.D.emp.find(e => e.id == 'sa'));
+  assert(o.pwh && o.pwh.length == 64 && o.salt && o.pin === undefined, 'the old PIN was converted to a salted hash: ' + JSON.stringify(o));
+  assert(await p.evaluate(() => localStorage.getItem('bb_emp').includes('1111')) === false, 'the PIN is no longer in storage');
+  await signOutUi(p); assert(await p.locator('#login-username').inputValue() == 'owner', 'the last username is remembered');
+});
+
+T('passwords: admin sets a temporary password, the person must choose their own; they can change it later', async p => {
+  await seedPeople(p);
+  await signInAs(p, 'sa', '1111'); await nav(p, 'access'); await p.getByRole('heading', { name: 'People' }).waitFor();
+  const pw = p.getByLabel('New password for Dan'); await pw.fill('abc'); await pw.press('Tab'); await toast(p, 'at least 6');
+  await pw.fill('temp-pass-1'); await pw.press('Tab'); await toast(p, 'Password set');
+  assert((await p.locator('tr', { hasText: 'Dan' }).innerText()).includes('Must change'), 'marked as must change');
+  await signOutUi(p);
+  await p.locator('#login-username').fill('Dan'); await p.locator('#login-password').fill('temp-pass-1'); await p.getByRole('button', { name: 'Sign in' }).click();
+  await p.getByRole('heading', { name: 'Choose a new password' }).waitFor();
+  assert(await p.locator('.ds-sidebar').count() == 0, 'nothing else is reachable until the password is changed');
+  await p.locator('#pw-new').fill('abc'); await p.locator('#pw-again').fill('abc'); await p.getByRole('button', { name: 'Save and continue' }).click(); await p.getByRole('alert').filter({ hasText: 'at least 6' }).waitFor();
+  await p.locator('#pw-new').fill('my-own-pass'); await p.locator('#pw-again').fill('different1'); await p.getByRole('button', { name: 'Save and continue' }).click(); await p.getByRole('alert').filter({ hasText: 'not the same' }).waitFor();
+  await p.locator('#pw-new').fill('my-own-pass'); await p.locator('#pw-again').fill('my-own-pass'); await p.getByRole('button', { name: 'Save and continue' }).click();
+  await p.getByText('Advance taken this month', { exact: true }).waitFor();
+  await p.locator('#pw-current').fill('wrong-one'); await p.locator('#pw-new').fill('third-pass-9'); await p.locator('#pw-again').fill('third-pass-9'); await p.getByRole('button', { name: 'Change password' }).click(); await p.getByRole('alert').filter({ hasText: 'current password is not correct' }).waitFor();
+  await p.locator('#pw-current').fill('my-own-pass'); await p.getByRole('button', { name: 'Change password' }).click(); await toast(p, 'Password changed');
+  await signOutUi(p);
+  await p.locator('#login-username').fill('Dan'); await p.locator('#login-password').fill('my-own-pass'); await p.getByRole('button', { name: 'Sign in' }).click(); await p.getByRole('alert').filter({ hasText: 'Incorrect' }).waitFor();
+  await p.locator('#login-password').fill('third-pass-9'); await p.getByRole('button', { name: 'Sign in' }).click(); await p.locator('.ds-sidebar').waitFor();
 });
 
 T('security: customer names are escaped', async p => {
@@ -650,6 +762,7 @@ T('studio: generate brand shades restyles the app, persists, and resets', async 
   await p.locator('[data-scale-base="blue"]').fill('#16a34a');
   await p.locator('[data-scale-apply="blue"]').click();
   assert(await rootVar(p, '--color-blue-500') === '#16a34a', 'blue 500 changed');
+  await p.waitForTimeout(400);   // the button colour transitions
   const btn = await p.locator('.ds-btn--primary').first().evaluate(e => getComputedStyle(e).backgroundColor);
   assert(btn !== 'rgb(10, 111, 196)', 'primary button restyled: ' + btn);
   assert(/^[0-9]+ changes$/.test(await p.locator('.studio__editor .ds-badge').first().innerText()), 'change count shown');

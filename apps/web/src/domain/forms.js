@@ -36,11 +36,11 @@ export const FORM_DEFS = {
   },
   employee: {
     title: 'Employee', where: 'Employees → Add employee', list: 'Employees table',
-    sections: [{ id: 'main', title: '', fields: ['name', 'phone', 'idt', 'idn', 'addr', 'role', 'desig', 'annual', 'monthly', 'pin'] }],
+    sections: [{ id: 'main', title: '', fields: ['name', 'phone', 'idt', 'idn', 'addr', 'role', 'desig', 'doj', 'annual', 'monthly', 'pin'] }],
     fields: {
       name: F('Name', 'text', { core: true, domId: 'emp-name' }), phone: F('Phone number'), idt: F('ID type', 'select', { options: 'idTypes' }), idn: F('ID number'), addr: F('Address'),
       role: F('Role', 'select', { core: true, options: 'roles', domId: 'emp-role' }), desig: F('Designation'), annual: F('Annual salary', 'number', { core: true }),
-      monthly: F('Monthly salary', 'number', { core: true }), pin: F('Login PIN (optional)', 'password', { core: true, domId: 'emp-pin', props: { inputMode: 'numeric', autoComplete: 'new-password' } }),
+      monthly: F('Monthly salary', 'number', { core: true }), doj: F('Date of joining', 'date', { noDefault: true }), pin: F('Login password (optional)', 'password', { core: true, domId: 'emp-pin', hint: 'At least 6 characters. They choose their own at first sign-in.', props: { autoComplete: 'new-password' } }),
     },
   },
   trip: {

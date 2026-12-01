@@ -23,3 +23,14 @@ npm test                          # domain tests + UI tests
 ```
 
 Data is stored in the browser (localStorage) until a backend is configured: build with `VITE_API_BASE_URL=https://…` to use the REST store service. To move data from the old single-file app, go to Settings → Backup and export from the old app, then import the file in the new one.
+
+## Hosting on GitHub Pages
+
+The app is a static site (hash routes, no server needed), so it runs on GitHub Pages as is.
+
+1. Commit and push `.github/workflows/pages.yml` and the rest of the work to `main`.
+2. In the repository: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. The **Deploy to GitHub Pages** workflow runs on every push to `main` (or by hand from the **Actions** tab). It runs `npm ci`, the domain tests, `npm run build`, and publishes `apps/web/dist`.
+4. The site is at `https://<owner>.github.io/<repository>/` (see the workflow's `github-pages` environment for the exact link).
+
+Notes: data lives in each visitor's browser (localStorage), not on GitHub; the sign-in only separates people on the same device, so do not publish real customer data from a public Pages site. Pages for a private repository needs a paid GitHub plan.

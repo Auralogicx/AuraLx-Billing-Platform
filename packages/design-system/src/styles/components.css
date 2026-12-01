@@ -265,7 +265,7 @@
 .ds-user { display: flex; align-items: center; gap: var(--space-2); }
 .ds-user__avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--color-brand-subtle); color: var(--color-brand-text); display: grid; place-items: center; font-weight: var(--font-weight-semibold); font-size: var(--font-size-sm); }
 .ds-user__meta { display: flex; flex-direction: column; line-height: 1.2; }
-.ds-user__meta small { color: var(--color-text-secondary); }
+.ds-user__meta small { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 /* controls that sit on the dark band */
 .ds-topbar .ds-btn:not(.ds-btn--primary) { --btn-bg: var(--component-topbar-control); --btn-fg: var(--component-topbar-text); --btn-bd: var(--component-topbar-border); --btn-hover: var(--component-topbar-hover); }
 .ds-topbar .ds-btn.ds-btn--ghost:not(.ds-btn--primary) { --btn-bg: transparent; --btn-bd: transparent; --btn-fg: var(--component-topbar-textMuted); }

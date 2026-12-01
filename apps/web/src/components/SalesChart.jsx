@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Badge, Card, Segmented, Select } from '@auralx/design-system';
 import { series, segKeys, ma3, trend, chartCfg, routeColor, routeLabel, UNITS, fm, fm2 } from '../domain/index.js';
 import { useStore } from '../data/store.js';
+import { useScoped } from '../app/useScoped.js';
 
 /** Width of an element in CSS px, kept up to date. The chart is drawn at this width so its text is never scaled down. */
 const useWidth = () => {
@@ -93,10 +94,11 @@ function Legend({ o, mode, unit }) {
 
 export function SalesChart({ section }) {
   const { D, commit } = useStore();
+  const { view: sv } = useScoped();
   const [ch, setCh] = useState('d');
   const [mode, setMode] = useState('route');
   const [plot, plotW] = useWidth();
-  const o = series(D, ch), unit = UNITS[ch], cur = chartCfg(D.cfg)[unit];
+  const o = series(sv, ch), unit = UNITS[ch], cur = chartCfg(D.cfg)[unit];
   const counts = [...new Set([...({ d: [7, 14, 21, 30, 45, 60], w: [4, 8, 12, 26], m: [3, 6, 12] }[ch]), cur])].sort((a, b) => a - b);
   const t = trend(o), per = { d: 'day', w: 'week', m: 'month' }[ch];
   const setCount = v => { D.cfg.chart = { ...chartCfg(D.cfg), [unit]: +v }; commit(['cfg']); };

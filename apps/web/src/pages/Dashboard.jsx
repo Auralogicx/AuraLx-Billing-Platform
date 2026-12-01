@@ -3,8 +3,9 @@ import { useMemo, useState } from 'react';
 import { Grid, StatCard, Badge, Card, DataTable, KeyValueTable, LinkButton, Button, EmptyState, Toolbar, Spacer, Segmented } from '@auralx/design-system';
 import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
+import { useScoped } from '../app/useScoped.js';
 import {
-  periods, comparePeriods, pctChange, periodStats, outstanding, reminders, topCustomers, stk, crOut, custName, waLink, balanceMessage,
+  can, periods, comparePeriods, pctChange, periodStats, outstanding, reminders, topCustomers, stk, crOut, custName, waLink, balanceMessage,
   series, chartCfg, fm, shortDate, sum, ld,
 } from '../domain/index.js';
 import { CustomerStatement } from '../components/CustomerStatement.jsx';
@@ -37,7 +38,8 @@ function PeriodTile({ p, x, before, cmp, icon, tone, onOpen, L, ...fold }) {
 }
 
 function SalesDashboard() {
-  const { D, store } = useStore();
+  const { D, view, ids } = useScoped();
+  const { store } = useStore();
   const { go, L, setFocusCustomer } = useApp();
   const [open, setOpen] = useState(load);
   const [tiles, setTiles] = useState(loadTiles);
@@ -45,13 +47,13 @@ function SalesDashboard() {
   /* The numbers only change when data changes (or the date does), so they are computed once per save, not on every render. */
   const { P, C, t, T, W, M, before, cs, total, od, overdue, top, rem, own, collRate } = useMemo(() => {
     const P = periods(), C = comparePeriods(), t = ld();
-    const T = periodStats(D, P.today.f, P.today.e), W = periodStats(D, P.week.f, P.week.e), M = periodStats(D, P.month.f, P.month.e);
-    const before = { today: periodStats(D, C.today.f, C.today.e), week: periodStats(D, C.week.f, C.week.e), month: periodStats(D, C.month.f, C.month.e) };
-    const cs = outstanding(D, t), total = sum(cs, x => x.b), od = cs.filter(x => x.days !== null && x.days < 0), overdue = sum(od, x => x.b);
+    const T = periodStats(view, P.today.f, P.today.e), W = periodStats(view, P.week.f, P.week.e), M = periodStats(view, P.month.f, P.month.e);
+    const before = { today: periodStats(view, C.today.f, C.today.e), week: periodStats(view, C.week.f, C.week.e), month: periodStats(view, C.month.f, C.month.e) };
+    const cs = outstanding(D, t, ids), total = sum(cs, x => x.b), od = cs.filter(x => x.days !== null && x.days < 0), overdue = sum(od, x => x.b);
     const top = topCustomers(M.l), rem = reminders(D, cs, t), own = D.cfg.co.own;
     const collRate = M.amt ? M.col / M.amt : 0;
     return { P, C, t, T, W, M, before, cs, total, od, overdue, top, rem, own, collRate };
-  }, [D, store.version, ld()]);
+  }, [D, view, ids, store.version, ld()]);
 
   const toggle = k => v => setOpen(o => { const n = { ...o, [k]: v }; save(n); return n; });
   const setAll = v => { const n = allSet(v); save(n); setOpen(n); };
@@ -62,7 +64,7 @@ function SalesDashboard() {
   };
 
   const dayCount = chartCfg(D.cfg).days;
-  const salesSummary = `Last ${dayCount} days · ₹${fm(sum(series(D, 'd'), x => x.s))}`;
+  const salesSummary = `Last ${dayCount} days · ₹${fm(sum(series(view, 'd'), x => x.s))}`;
   const anyOpen = SECTIONS.some(k => open[k]), allOpen = SECTIONS.every(k => open[k]);
 
   return (
@@ -141,12 +143,15 @@ const loadView = () => { try { return localStorage.getItem(VKEY) == 'inventory' 
 
 /** Dashboard with a Sales / Inventory toggle (the choice is remembered in this browser). */
 export function Dashboard() {
+  const { D } = useStore();
+  const { U } = useApp();
+  const canStock = can(D, U, 'stock');
   const [view, setView] = useState(loadView);
   const pick = v => { setView(v); try { localStorage.setItem(VKEY, v); } catch { /* storage blocked */ } };
   return (
     <div className="app-section">
-      <Toolbar><Segmented label="Dashboard view" items={VIEWS} value={view} onChange={pick} /></Toolbar>
-      {view == 'inventory' ? <InventoryDashboard /> : <SalesDashboard />}
+      {canStock && <Toolbar><Segmented label="Dashboard view" items={VIEWS} value={view} onChange={pick} /></Toolbar>}
+      {view == 'inventory' && canStock ? <InventoryDashboard /> : <SalesDashboard />}
     </div>
   );
 }

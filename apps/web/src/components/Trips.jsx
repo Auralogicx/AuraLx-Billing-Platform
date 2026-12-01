@@ -7,6 +7,7 @@ import {
 } from '../domain/index.js';
 import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
+import { useScoped } from '../app/useScoped.js';
 import { Datalist, customColumns } from './common.jsx';
 import { ConfiguredForm } from './ConfiguredForm.jsx';
 
@@ -17,7 +18,7 @@ export function TripDatalists() {
     <Datalist id="dl-vtype" values={tripSuggestions(D, 'vtype', ['Truck', 'Tempo', 'Pickup', 'Auto'])} />
     <Datalist id="dl-vno" values={tripSuggestions(D, 'vno')} />
     <Datalist id="dl-driver" values={tripSuggestions(D, 'driver', employeeNames(D, 'Driver'))} />
-    <Datalist id="dl-sales" values={tripSuggestions(D, 'sales', employeeNames(D, 'Sales Person'))} />
+    <Datalist id="dl-sales" values={tripSuggestions(D, 'sales', employeeNames(D, 'Sales Representative'))} />
     <Datalist id="dl-helper" values={[...new Set([...D.emp.map(e => e.name), ...D.trip.flatMap(t => t.helpers || [])].filter(Boolean))]} />
   </>;
 }
@@ -145,7 +146,8 @@ export const tripColumns = (getTrip, cfg) => [
 export function TripTable({ dir, unlinked, title }) {
   const { D, commit } = useStore();
   const { full } = useApp();
-  const L = listTrips(D, dir, unlinked).slice(0, 80);
+  const { view } = useScoped();
+  const L = listTrips(view, dir, unlinked).slice(0, 80);
   const ref = t => { const b = D.bills.find(b => b.id == t.link); return b ? 'Bill #' + b.no + ' · ' + custName(D, b.cust) : (t.dir == 'out' && D.out.find(o => o.id == t.link)?.no) || t.ref || ''; };
   const cols = [
     !dir && { key: 'dir', header: 'Type', render: t => t.dir == 'in' ? 'Inward' : 'Outward' },

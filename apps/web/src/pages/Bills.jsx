@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Card, DataTable, SearchInput, Button, ConfirmButton, Toolbar, Modal, Input, Field, Badge } from '@auralx/design-system';
 import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
+import { useScoped } from '../app/useScoped.js';
 import { searchBills, canEdit, receiveBillPayment, deleteBill, cloneBill, billsCsv, custName, custMob, fm } from '../domain/index.js';
 import { download } from '../components/common.jsx';
 
@@ -31,8 +32,8 @@ export function Bills() {
   const { U, full, L, setDraft, go } = useApp();
   const [q, setQ] = useState('');
   const [paying, setPaying] = useState('');
-  const mine = !full;
-  const list = searchBills(D, q, mine ? (U ? U.name : null) : undefined);
+  const { own } = useScoped();
+  const list = searchBills(D, q, own ? (U ? U.name : null) : undefined);
   const open = (b, print) => { setDraft(cloneBill(b)); go('bill', print ? 'print' : ''); };
   const pb = D.bills.find(b => b.id == paying);
 
@@ -56,7 +57,7 @@ export function Bills() {
 
   return (
     <div className="app-section">
-      <Card flush title={`${list.length} bill${list.length == 1 ? '' : 's'}`} subtitle={mine ? 'You can edit your own bills and receive payments on them until the end of the day. After that they are locked.' : undefined}
+      <Card flush title={`${list.length} bill${list.length == 1 ? '' : 's'}`} subtitle={own ? 'You can edit your own bills and receive payments on them until the end of the day. After that they are locked.' : undefined}
         actions={<>
           <SearchInput id="bills-search" placeholder="Search no / date / customer / phone" value={q} onChange={e => setQ(e.target.value)} />
           {full && <Button icon="download" onClick={() => download('bills.csv', billsCsv(D))}>{L('csv')}</Button>}

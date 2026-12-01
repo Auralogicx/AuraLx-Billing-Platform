@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Card, DataTable, Button, ConfirmButton, Toolbar, Input, CommitInput, SearchInput } from '@auralx/design-system';
 import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
+import { useScoped } from '../app/useScoped.js';
 import { addCustomer, addLedgerPayment, bal, crOut, ledgerRows, fm, ld } from '../domain/index.js';
 import { formValues } from '../components/common.jsx';
 
@@ -33,7 +34,8 @@ function Ledger({ c }) {
 
 export function Customers() {
   const { D, commit } = useStore();
-  const { L, toast } = useApp();
+  const { L, toast, full } = useApp();
+  const { view } = useScoped();
   const [sel, setSel] = useState('');
   const [name, setName] = useState('');
   const [q, setQ] = useState('');
@@ -41,11 +43,11 @@ export function Customers() {
   const add = e => { e.preventDefault(); if (addCustomer(D, name)) { commit(['cust']); setName(''); toast('Customer added'); } else toast('Enter the customer name'); };
   const edit = (x, k) => v => { x[k] = v; commit(['cust']); };
   const ql = q.trim().toLowerCase();
-  const list = D.cust.filter(x => !ql || x.name.toLowerCase().includes(ql) || String(x.mob || '').includes(ql));
+  const list = view.cust.filter(x => !ql || x.name.toLowerCase().includes(ql) || String(x.mob || '').includes(ql));
   const inp = (k, type) => x => <CommitInput type={type} aria-label={k} value={x[k]} onCommit={edit(x, k)} />;
   return (
     <div className="app-section">
-      <Card flush title={`${D.cust.length} customers`} actions={<>
+      <Card flush title={`${view.cust.length} customers`} actions={<>
         <SearchInput placeholder="Filter by name or phone" value={q} onChange={e => setQ(e.target.value)} />
         <form onSubmit={add} className="ds-toolbar">
           <Input id="new-customer" placeholder="Customer name" value={name} onChange={e => setName(e.target.value)} />
@@ -59,7 +61,7 @@ export function Customers() {
           { key: 'cr', header: 'Crates', num: true, render: x => fm(crOut(D, x.id)) },
           { key: 'a', header: '', actions: true, render: x => <>
             <Button size="sm" onClick={() => { setSel(x.id); setTimeout(() => document.getElementById('ledger')?.scrollIntoView({ behavior: 'smooth' }), 0); }}>Ledger</Button>
-            <ConfirmButton label={`Delete ${x.name}`} onConfirm={() => { D.cust = D.cust.filter(y => y.id != x.id); commit(['cust']); if (sel == x.id) setSel(''); }} />
+            {full && <ConfirmButton label={`Delete ${x.name}`} onConfirm={() => { D.cust = D.cust.filter(y => y.id != x.id); commit(['cust']); if (sel == x.id) setSel(''); }} />}
           </> },
         ]} />
       </Card>

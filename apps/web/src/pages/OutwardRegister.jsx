@@ -5,8 +5,9 @@ import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
 import {
   recon, statusKey, statusBadges, reconMessage, STATUS_FILTERS, addOutward, saveReturns, approveOutward, reopenOutward, deleteOutward,
-  outwardRows, prodName, routeName, custName, tripFromForm, blankTrip, requiredError, TOL, CTOL, fm, ld,
+  outwardRows, prodName, routeName, custName, tripFromForm, blankTrip, requiredError, canApprove, nk, TOL, CTOL, fm, ld,
 } from '../domain/index.js';
+import { useScoped } from '../app/useScoped.js';
 import { formValues, customColumns } from '../components/common.jsx';
 import { ConfiguredForm } from '../components/ConfiguredForm.jsx';
 import { TripFields, TripSummary, tripColumns, ProductDatalists } from '../components/Trips.jsx';
@@ -16,6 +17,7 @@ const Badges = ({ o, r }) => <span className="ds-toolbar" style={{ gap: 4 }}>{st
 function Panel({ o, onClose }) {
   const { D, commit } = useStore();
   const { U, L, run } = useApp();
+  const mayApprove = canApprove(D, U);
   const form = useRef();
   const r = recon(D, o), lk = !!o.ap, tol = TOL(D.cfg);
   const msg = reconMessage(D, o, r), trip = D.trip.find(t => t.link == o.id);
@@ -50,9 +52,9 @@ function Panel({ o, onClose }) {
           </Grid>
           <TextField id="outward-comment" name="comment" label={'Accountant comment' + (r.ok || !o.rdone ? ' (optional)' : ' (required to approve a mismatch)')} defaultValue={o.rcom || ''} disabled={lk} />
           <Toolbar className="np">
-            {lk ? <Button onClick={() => commit(reopenOutward(D, o.id))}>{L('reopen')}</Button> : <>
+            {lk ? (mayApprove && <Button onClick={() => commit(reopenOutward(D, o.id))}>{L('reopen')}</Button>) : <>
               <Button onClick={() => run(saveReturns(D, U, o.id, v()))}>{L('saveRet')}</Button>
-              <Button variant="primary" icon="check" onClick={() => run(approveOutward(D, U, o.id, v().comment))}>{o.rdone && !r.ok ? L('approveVar') : L('approve')}</Button>
+              {mayApprove && <Button variant="primary" icon="check" onClick={() => run(approveOutward(D, U, o.id, v().comment))}>{o.rdone && !r.ok ? L('approveVar') : L('approve')}</Button>}
             </>}
           </Toolbar>
           {lk ? <p className="app-hint">Approved by {o.ap.by} on {o.ap.at}{o.ap.variance ? ' with variance' : ''}.</p>
@@ -79,13 +81,16 @@ function Panel({ o, onClose }) {
 export function OutwardRegister({ embedded }) {
   const { D, commit } = useStore();
   const { U, L, run, toast } = useApp();
+  const { own } = useScoped();
+  const mayApprove = canApprove(D, U);
   const [openId, setOpenId] = useState('');
   const [f, setF] = useState({ from: '', to: '', route: '' });
   const [status, setStatus] = useState('all');
   const [trip, setTrip] = useState(blankTrip);
   const t = ld();
-  const all = outwardRows(D), count = k => all.filter(x => statusKey(x.o, x.r) == k).length;
-  const rows = outwardRows(D, { ...f, status }).slice(0, 200);
+  const mineOnly = x => !own || nk(x.o.sales) == nk(U.name);
+  const all = outwardRows(D).filter(mineOnly), count = k => all.filter(x => statusKey(x.o, x.r) == k).length;
+  const rows = outwardRows(D, { ...f, status }).filter(mineOnly).slice(0, 200);
   const unlinked = D.bills.filter(b => b.date == t && !b.out).length;
   const op = D.out.find(o => o.id == openId);
   const routes = (D.cfg.routes || []).map(r => ({ value: r.id, label: r.name }));
@@ -108,13 +113,13 @@ export function OutwardRegister({ embedded }) {
         <StatCard label="Approved" value={count('approved')} icon="register" tone="success" onClick={() => setStatus('approved')} />
       </Grid>
       {unlinked > 0 && <Card tone="warning"><b className="ds-text-warning">{unlinked} bill(s) today are not linked to an outward entry.</b> <span className="ds-muted">They will not count in any reconciliation.</span></Card>}
-      <Card title="Outward invoice — start of day">
+      {mayApprove && <Card title="Outward invoice — start of day">
         <form onSubmit={create}>
           <ConfiguredForm formId="outward" />
           <TripFields value={trip} onChange={setTrip} />
           <Button type="submit" variant="primary" icon="plus" style={{ marginTop: 'var(--space-3)' }}>{L('createOut')}</Button>
         </form>
-      </Card>
+      </Card>}
       {op && <Panel o={op} onClose={() => setOpenId('')} />}
       <Card flush title="Outward register" actions={<>
         <Input type="date" aria-label="From date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} />
@@ -143,7 +148,7 @@ export function OutwardRegister({ embedded }) {
           { key: 'st', header: 'Status', render: ({ o, r }) => <Badges o={o} r={r} /> },
           { key: 'a', header: '', actions: true, render: ({ o }) => <>
             <Button size="sm" onClick={() => openPanel(o.id)}>{o.rdone ? L('review') : L('updRet')}</Button>
-            <ConfirmButton label={`Delete ${o.no}`} onConfirm={() => { commit(deleteOutward(D, o.id)); if (openId == o.id) setOpenId(''); }} />
+            {mayApprove && <ConfirmButton label={`Delete ${o.no}`} onConfirm={() => { commit(deleteOutward(D, o.id)); if (openId == o.id) setOpenId(''); }} />}
           </> },
         ]} />
       </Card>

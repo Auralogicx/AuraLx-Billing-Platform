@@ -9,10 +9,12 @@ export const VIEWS = {
   rs: { path: 'sales-transport', icon: 'truck', group: 'Inventory', sub: 'Sales and transport details' },
   emp: { path: 'employees', icon: 'badge', group: 'People', sub: 'Staff details, payroll and advances' },
   set: { path: 'settings', icon: 'settings', group: 'Admin', sub: 'Company details, bill layout, labels and backup' },
+  access: { path: 'users', icon: 'badge', group: 'People', sub: 'Who can sign in, what each role can open, and extra access for individuals' },
+  me: { path: 'my-pay', icon: 'cash', group: 'My work', sub: 'Your profile, this month\'s advances and salary, and your past salaries' },
   rep: { path: 'reports', icon: 'trend', group: null, sub: 'Sales and collections for the selected period' },
   ds: { path: 'design-system', icon: 'palette', group: null, sub: 'Edit colours, shades, tokens and components. Changes apply to the whole app instantly' },
 };
-export const GROUP_ORDER = ['Sales', 'Inventory', 'People', 'Admin'];
+export const GROUP_ORDER = ['Sales', 'Inventory', 'People', 'Admin', 'My work'];
 
 const byPath = Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [v.path, k]));
 

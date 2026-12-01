@@ -25,7 +25,7 @@ const VIEWPORTS = (QUICK
   ? [{ name: '375 phone', w: 375, h: 812, touch: true }, { name: '375 narrow window', w: 375, h: 812, touch: false }, { name: '1440 desktop', w: 1440, h: 900, touch: false }]
   : [{ name: '320 small phone', w: 320, h: 640, touch: true }, { name: '375 phone', w: 375, h: 812, touch: true }, { name: '375 narrow window', w: 375, h: 812, touch: false }, { name: '768 tablet', w: 768, h: 1024, touch: true },
     { name: '1024 small laptop', w: 1024, h: 768, touch: false }, { name: '1440 desktop', w: 1440, h: 900, touch: false }, { name: '1920 wide', w: 1920, h: 1080, touch: false }]);
-const VIEWS = ['dashboard', 'dashboard/inventory', 'new-bill', 'bills', 'customers', 'stock', 'stock/inward', 'stock/outward', 'outward-register', 'sales-transport', 'employees', 'settings', 'settings/formulas', 'settings/forms', 'reports/today', 'reports/out', 'design-system'];
+const VIEWS = ['dashboard', 'dashboard/inventory', 'new-bill', 'bills', 'customers', 'stock', 'stock/inward', 'stock/outward', 'outward-register', 'sales-transport', 'employees', 'settings', 'settings/formulas', 'settings/forms', 'users', 'reports/today', 'reports/out', 'design-system', 'my-pay'];
 
 async function seed(p) {
   await p.evaluate(() => {
@@ -105,11 +105,25 @@ for (const vp of VIEWPORTS) for (const theme of ['light', 'dark']) {
     if (v === 'customers' || v === 'employees') { await p.getByRole('button', { name: 'Ledger' }).first().click(quick).catch(() => {}); await p.waitForTimeout(100); }
     if (v === 'outward-register') { await p.getByRole('button', { name: /Review|Update returns/ }).first().click(quick).catch(() => {}); await p.waitForTimeout(100); }
     if (v === 'bills') { await p.getByRole('button', { name: 'Receive payment' }).first().click(quick).catch(() => {}); await p.waitForTimeout(100); }
+    if (v === 'my-pay') {                                              // needs a signed-in person: set up a login, sign in as a driver
+      await p.evaluate(() => {
+        const d = new Date(), day = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        localStorage.bb_emp = JSON.stringify([{ id: 'sa', name: 'Owner', role: 'System Admin', pin: '1111', monthly: 50000 }, { id: 'dr', name: 'Dan', role: 'Driver', pin: '4444', monthly: 18000, desig: 'Senior driver', doj: '2025-04-01', idt: 'Aadhaar', idn: '123456789012', addr: 'Bangalore', phone: '9000000001' }]);
+        localStorage.bb_eadv = JSON.stringify([{ id: 'a1', emp: 'dr', date: day, amt: 1000, note: 'festival' }, { id: 'a0', emp: 'dr', date: '2025-06-10', amt: 4000, note: 'old' }, { id: 'r0', emp: 'dr', date: '2025-06-30', amt: 4000, note: 'Recovered', kind: 'recovery', month: '2025-06' }]);
+      });
+      await p.reload(); await p.locator('#login-password').waitFor();
+      await p.evaluate(src => (0, eval)(src), axeSrc);                  // the sign-in screen itself
+      (await p.evaluate(MEASURE, { touch: vp.touch })).forEach(([kind, msg]) => add(kind, msg, vp.name + ' / ' + theme + ' / sign-in'));
+      (await p.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map(x => ({ id: x.id, impact: x.impact, help: x.help, ex: x.nodes.slice(0, 2).map(n => n.target.join(' ').slice(0, 80)) })))).forEach(x => add('axe', `${x.impact} ${x.id} (${x.help}) e.g. ${x.ex.join(' | ')}`, vp.name + ' / ' + theme + ' / sign-in')); checks++;
+      await p.locator('#login-username').fill('Dan'); await p.locator('#login-password').fill('4444'); await p.getByRole('button', { name: 'Sign in' }).click();
+      await p.getByText('Advance taken this month', { exact: true }).waitFor(); await p.evaluate(src => (0, eval)(src), axeSrc);
+    }
     (await p.evaluate(MEASURE, { touch: vp.touch })).forEach(([kind, msg]) => add(kind, msg, where));
     const violations = await p.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map(x => ({ id: x.id, impact: x.impact, help: x.help, n: x.nodes.length, ex: x.nodes.slice(0, 2).map(n => n.target.join(' ').slice(0, 80)) })));
     violations.forEach(x => add('axe', `${x.impact} ${x.id} (${x.help}) e.g. ${x.ex.join(' | ')}`, where));
     checks++;
     if (v === 'bills') await p.keyboard.press('Escape');
+    if (v === 'my-pay') await p.evaluate(() => { localStorage.removeItem('bb_emp'); localStorage.removeItem('bb_eadv'); sessionStorage.clear(); });
   }
   await ctx.close();
 }

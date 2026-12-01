@@ -7,12 +7,11 @@ export const CORE = ['no', 'date', 'cust', 'due', 'item', 'cr', 'nw', 'am', 'tot
 /** Storage collections other than the month-partitioned bills. Order = backup order. */
 export const COLLECTIONS = ['cfg', 'cust', 'prod', 'pay', 'inw', 'sup', 'spay', 'trip', 'emp', 'eadv', 'day', 'out'];
 
-export const ROLES = ['Driver', 'Sales Person', 'Admin', 'Accountant', 'Super Admin'];
 export const ID_TYPES = ['Aadhaar', 'PAN', 'Driving Licence', 'Voter ID', 'Passport', 'Other'];
 
 /** Default button and menu labels. Users can override any of them in Settings (cfg.lbl). */
 export const LD = {
-  dash: 'Dashboard', bill: 'New Bill', bills: 'Bills', cust: 'Customers & Ledger', stock: 'Stock', emp: 'Employees', set: 'Settings',
+  dash: 'Dashboard', me: 'My Pay & Profile', access: 'Users & Access', bill: 'New Bill', bills: 'Bills', cust: 'Customers & Ledger', stock: 'Stock', emp: 'Employees', set: 'Settings',
   reg: 'Outward Register', rs: 'Sales & Transport', saveBill: 'Save bill', savePrint: 'Save & Print', addRow: 'Row', clear: 'Clear',
   addCust: 'Customer', det: 'Details', hide: 'Hide details', addPay: 'Add payment', printSum: 'Print summary', fullBal: 'Full balance',
   print: 'Print', csv: 'Export CSV', back: '← Dashboard', viewRep: 'View report ›', saveInw: 'Save inward stock', saveTrip: 'Save transport details',
@@ -23,7 +22,7 @@ export const LD = {
 
 /** Label groups shown in Settings → Button & menu labels. */
 export const LG = [
-  ['Menu & page titles', ['dash', 'bill', 'bills', 'cust', 'stock', 'emp', 'set', 'reg', 'rs']],
+  ['Menu & page titles', ['dash', 'bill', 'bills', 'cust', 'stock', 'emp', 'set', 'reg', 'rs', 'me', 'access']],
   ['New bill', ['saveBill', 'savePrint', 'addRow', 'clear', 'addCust', 'det', 'hide']],
   ['Dashboard & reports', ['addPay', 'printSum', 'fullBal', 'print', 'csv', 'back', 'viewRep']],
   ['Stock, trips & registers', ['saveInw', 'saveTrip', 'createOut', 'updRet', 'review', 'saveRet', 'approve', 'approveVar', 'reopen']],

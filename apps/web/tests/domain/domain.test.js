@@ -186,32 +186,98 @@ test('mig(): old config without discount/routes is upgraded, idempotent', () => 
   assert.ok(!dm.mig(D.cfg));
 });
 
-test('access: login lock, role views, Sales Person edit window, last Super Admin', () => {
+/** A company with one person in each role. Login is on (the System Admin has a PIN). */
+function people() {
+  const D = fresh();
+  D.emp.push({ id: 'sa', name: 'Owner', role: 'System Admin', pin: '1111', monthly: 50000 }, { id: 'sp', name: 'Ram', role: 'Sales Representative', pin: '2222', monthly: 15000 },
+    { id: 'ac', name: 'Acc', role: 'Accountant', pin: '3333', monthly: 25000 }, { id: 'dr', name: 'Dan', role: 'Driver', pin: '4444', monthly: 18000 },
+    { id: 'lb', name: 'Hari', role: 'Labour/Helper', pin: '5555', monthly: 12000 }, { id: 'pr', name: 'Boss', role: 'Proprietary', pin: '6666', monthly: 0 });
+  return { D, E: Object.fromEntries(D.emp.map(e => [e.id, e])) };
+}
+
+test('access: login lock, role screens, the Sales Representative edit window, last System Admin', () => {
   const D = fresh(), c = cust(D, 'ACC');
   assert.ok(!dm.loginRequired(D) && dm.hasFullAccess(D, null));
-  D.emp.push({ id: 'sa', name: 'Owner', role: 'Super Admin', pin: '1111' }, { id: 'sp', name: 'Ram', role: 'Sales Person', pin: '2222' },
-    { id: 'ac', name: 'Acc', role: 'Accountant', pin: '3333' }, { id: 'dr', name: 'Dan', role: 'Driver', pin: '4444' });
-  assert.ok(dm.loginRequired(D)); assert.ok(!dm.hasFullAccess(D, null));
-  assert.deepEqual(dm.allowedViews(D, D.emp[1]), ['bill', 'bills', 'rs']);
-  assert.deepEqual(dm.allowedViews(D, D.emp[2]), ['reg', 'rs']);
-  assert.deepEqual(dm.allowedViews(D, D.emp[3]), ['rs']);
-  assert.deepEqual(dm.allowedViews(D, D.emp[0]), ['dash', 'bill', 'bills', 'cust', 'stock', 'emp', 'set']);
-  const U = D.emp[1], b = bill(D, U, c, [{ cr: 1, gw: 12, rt: 10 }], {});
-  assert.equal(b.by, 'Ram');
-  assert.ok(dm.canEdit(D, U, b)); b.date = '2000-01-01'; assert.ok(!dm.canEdit(D, U, b));
-  b.date = today; b.by = 'Someone'; assert.ok(!dm.canEdit(D, U, b));
-  assert.ok(dm.isLastSuperAdmin(D, D.emp[0]));
-  assert.match(dm.updateEmployee(D, 'sa', 'role', 'Admin').error, /Super Admin/);
-  assert.match(dm.deleteEmployee(D, 'sa').error, /Super Admin/);
-  assert.equal(dm.checkPin(D, 'sp', '9999'), null); assert.equal(dm.checkPin(D, 'sp', '2222').name, 'Ram');
+  assert.equal(dm.allowedViews(D, null).includes('me'), false, 'no login: no personal page');
+  const { D: P, E } = people(); assert.ok(dm.loginRequired(P)); assert.ok(!dm.hasFullAccess(P, null)); assert.deepEqual(dm.userViews(P, null), []);
+  assert.deepEqual(dm.allowedViews(P, E.sa), ['dash', 'bill', 'bills', 'cust', 'stock', 'emp', 'access', 'set', 'me']);
+  assert.deepEqual(dm.allowedViews(P, E.pr), ['dash', 'bill', 'bills', 'cust', 'stock', 'emp', 'access', 'me']);
+  assert.deepEqual(dm.allowedViews(P, E.ac), ['dash', 'bills', 'cust', 'stock', 'access', 'me']);
+  assert.deepEqual(dm.allowedViews(P, E.sp), ['dash', 'bill', 'bills', 'cust', 'reg', 'rs', 'me']);
+  assert.deepEqual(dm.allowedViews(P, E.dr), ['me']); assert.deepEqual(dm.allowedViews(P, E.lb), ['me']);
+  assert.ok(dm.reachableViews(P, E.ac).includes('rep') && dm.reachableViews(P, E.sa).includes('ds') && !dm.reachableViews(P, E.pr).includes('ds'));
+  assert.equal(dm.dataScope(P, E.ac), 'all'); assert.equal(dm.dataScope(P, E.sp), 'own'); assert.equal(dm.dataScope(P, E.dr), 'own');
+  assert.ok(dm.hasFullAccess(P, E.pr) && !dm.hasFullAccess(P, E.ac)); assert.ok(dm.canApprove(P, E.ac) && !dm.canApprove(P, E.sp));
+  const U = E.sp, b = bill(P, U, cust(P, 'ACC2'), [{ cr: 1, gw: 12, rt: 10 }], {});
+  assert.equal(b.by, 'Ram'); assert.ok(dm.canEdit(P, U, b)); b.date = '2000-01-01'; assert.ok(!dm.canEdit(P, U, b));
+  b.date = today; b.by = 'Someone'; assert.ok(!dm.canEdit(P, U, b)); assert.ok(!dm.canEdit(P, E.ac, b), 'an accountant does not edit bills'); assert.ok(dm.canEdit(P, E.pr, b));
+  assert.ok(dm.isLastSuperAdmin(P, E.sa));
+  assert.match(dm.updateEmployee(P, 'sa', 'role', 'Proprietary').error, /System Admin/); assert.match(dm.deleteEmployee(P, 'sa').error, /System Admin/);
+  assert.match(dm.setActive(P, 'sa', false).error, /at least one/);
+  assert.equal(dm.checkPin(P, 'sp', '9999'), null); assert.equal(dm.checkPin(P, 'sp', '2222').name, 'Ram');
+  assert.ok(dm.setActive(P, 'sp', false).ok); assert.equal(dm.checkPin(P, 'sp', '2222'), null, 'a switched-off login cannot sign in'); dm.setActive(P, 'sp', true); assert.ok(dm.checkPin(P, 'sp', '2222'));
 });
 
-test('access: Sales Person gets their only open outward entry picked automatically', () => {
-  const D = fresh(), U = { id: 'sp', name: 'Ram', role: 'Sales Person' };
+test('access: old role names are read as the new roles', () => {
+  const D = fresh(), snap = { cfg: D.cfg, emp: [{ id: 'a', name: 'O', role: 'Super Admin', pin: '1' }, { id: 'b', name: 'P', role: 'Admin' }, { id: 'c', name: 'S', role: 'Sales Person' }] };
+  dm.applySnapshot(D, snap); assert.deepEqual(D.emp.map(e => e.role), ['System Admin', 'Proprietary', 'Sales Representative']); assert.ok(dm.loginRequired(D));
+  assert.equal(dm.normRole('Driver'), 'Driver'); assert.equal(dm.addEmployee(D, { name: 'X', role: 'Admin' }).ok, true); assert.equal(D.emp.at(-1).role, 'Proprietary');
+});
+
+test('access: roles can be reconfigured by a System Admin only; a role keeps what it must', () => {
+  const { D, E } = people();
+  assert.match(dm.setRole(D, E.pr, 'Accountant', { views: ['dash'] }).error, /Only a System Admin/);
+  assert.ok(dm.setRole(D, E.sa, 'Accountant', { views: ['dash', 'rep', 'set', 'users'], scope: 'own' }).ok);
+  assert.deepEqual(dm.roleConfig(D, 'Accountant'), { views: ['dash', 'rep'], scope: 'own' }, 'Settings and Users are never given to other roles');
+  assert.equal(dm.dataScope(D, E.ac), 'own');
+  assert.match(dm.setRole(D, E.sa, 'System Admin', { views: [] }).error, /full access/); assert.match(dm.setRole(D, E.sa, 'Chef', {}).error, /Unknown/);
+  D.cfg.roles['System Admin'] = { views: [], scope: 'own' }; assert.ok(dm.roleConfig(D, 'System Admin').views.includes('set') && dm.roleConfig(D, 'System Admin').scope == 'all');
+  dm.resetRoles(D); assert.deepEqual(dm.roleConfig(D, 'Accountant').views, dm.DEFAULT_ROLES.Accountant.views);
+});
+
+test('access: extra screens for a Driver can be given by Proprietary or Accountant, within limits', () => {
+  const { D, E } = people();
+  assert.ok(dm.setGrant(D, E.ac, 'dr', 'rs', true).ok); assert.deepEqual(dm.allowedViews(D, E.dr), ['rs', 'me']);
+  assert.equal(dm.setGrant(D, E.ac, 'dr', 'emp', true).error, 'You can only give screens you have yourself');
+  assert.match(dm.setGrant(D, E.ac, 'dr', 'set', true).error, /cannot be given/); assert.match(dm.setGrant(D, E.ac, 'sp', 'stock', true).error, /Drivers and Labour/);
+  assert.match(dm.setGrant(D, E.dr, 'lb', 'rs', true).error, /not allowed/, 'a driver cannot give access');
+  assert.ok(dm.setGrant(D, E.pr, 'lb', 'emp', true).ok); assert.ok(dm.setGrant(D, E.sa, 'sp', 'stock', true).ok, 'a System Admin can give to anyone');
+  assert.ok(dm.can(D, E.lb, 'emp')); dm.setGrant(D, E.ac, 'dr', 'rs', false); assert.deepEqual(dm.allowedViews(D, E.dr), ['me']);
+});
+
+test('access: scope own shows a Sales Representative only their bills, customers, outward entries and trips', () => {
+  const { D, E } = people(), c1 = cust(D, 'MINE'), c2 = cust(D, 'THEIRS');
+  const mine = bill(D, E.sp, c1, [{ cr: 1, gw: 12, rt: 10 }], {}), theirs = bill(D, E.pr, c2, [{ cr: 1, gw: 12, rt: 10 }], {});
+  D.out.push({ id: 'o1', no: 'OUT-1', date: today, sales: 'ram' }, { id: 'o2', no: 'OUT-2', date: today, sales: 'Other' });
+  D.trip.push({ id: 't1', dir: 'out', link: 'o1', sales: 'Ram' }, { id: 't2', dir: 'in', link: 'i1', driver: 'Dan', helpers: ['Hari'] }, { id: 't3', dir: 'in', link: 'i2', sales: 'Other' });
+  D.inw.push({ id: 'i1' }, { id: 'i2' });
+  const v = dm.scopedData(D, E.sp);
+  assert.deepEqual(v.bills.map(b => b.id), [mine.id]); assert.deepEqual(v.cust.map(c => c.name), ['MINE']); assert.deepEqual(v.out.map(o => o.id), ['o1']); assert.deepEqual(v.trip.map(t => t.id), ['t1']);
+  assert.equal(v.sup.length, 0); assert.equal(v.cfg, D.cfg, 'settings are shared'); assert.equal(D.bills.length, 2, 'the real data is untouched');
+  assert.deepEqual(dm.scopedData(D, E.dr).trip.map(t => t.id), ['t2']); assert.deepEqual(dm.scopedData(D, E.lb).trip.map(t => t.id), ['t2'], 'a helper sees the trips they were on');
+  assert.equal(dm.scopedData(D, E.ac), D, 'scope all returns the data itself'); assert.equal(dm.scopedData(D, E.sa), D);
+});
+
+test('access: a Sales Representative gets their only open outward entry picked automatically', () => {
+  const D = fresh(), U = { id: 'sp', name: 'Ram', role: 'Sales Representative' };
   D.out.push({ id: 'o1', no: 'OUT-001', date: today, sales: ' ram ' });
   const B = dm.newBill(D); dm.autoOutward(D, U, B); assert.equal(B.out, 'o1');
   D.out.push({ id: 'o2', no: 'OUT-002', date: today, sales: 'Ram' });
   const B2 = dm.newBill(D); dm.autoOutward(D, U, B2); assert.equal(B2.out, undefined, 'two entries -> no auto pick');
+});
+
+test('my pay: this month, past salaries and advances month by month', () => {
+  const D = fresh(), e = { id: 'e1', name: 'Dan', role: 'Driver', monthly: 10000, doj: '2026-09-15' }; D.emp.push(e);
+  dm.addAdvance(D, 'e1', { date: '2026-09-20', amt: '3000' }); dm.addAdvance(D, 'e1', { date: '2026-10-05', amt: '2000' });
+  D.trip.push({ id: 't', dir: 'in', dep: '2026-11-03T06:00', driver: 'Dan', advs: [{ emp: 'Dan', amt: 500, at: '2026-11-03T07:00' }] });
+  dm.paySalary(D, 'e1', '2026-09', undefined, '2026-09-30'); dm.paySalary(D, 'e1', '2026-10', undefined, '2026-10-31');
+  const now = new Date(2026, 10, 20), h = dm.salaryHistory(D, e, now);
+  assert.deepEqual(h.map(x => x.month), ['2026-11', '2026-10', '2026-09']);
+  const sep = h[2], oct = h[1], nov = h[0];
+  near(sep.taken, 3000); near(sep.recovered, 3000); near(sep.net, 7000); assert.equal(sep.paidOn, '2026-09-30'); near(sep.closing, 0);
+  near(oct.taken, 2000); near(oct.net, 8000); assert.ok(nov.current && !nov.paid && nov.net === null); near(nov.taken, 500); near(nov.planned, 500);
+  const s = dm.myPaySummary(D, e, now); assert.equal(s.month, '2026-11'); near(s.credited, 15000); near(s.totalAdvances, 5500); near(s.totalRecovered, 5000); near(s.net, 9500);
+  assert.equal(s.advances.length, 1); assert.match(s.advances[0].t, /Trip advance/);
 });
 
 test('payroll: trip and cash advances reduce net pay; salary sync', () => {
@@ -490,4 +556,36 @@ test('forms: custom values are saved on the record; calculated fields use the fo
   dm.addField(c, 'trip', { label: 'Permit no.', type: 'text' }); const t = dm.tripFromForm('in', { vno: 'ka1', x: { permit_no: 'P-9' } }, c); assert.equal(t.x.permit_no, 'P-9');
   dm.addField(c, 'employee', { label: 'Blood group', type: 'text' }); dm.addEmployee(D, { name: 'Dan', x_blood_group: 'O+' }); assert.equal(D.emp[0].x.blood_group, 'O+');
   dm.setFieldProp(c, 'inward', 'grade', 'hidden', true); assert.equal(dm.extrasFrom(c, 'inward', vals).grade, undefined, 'hidden custom fields are not saved');
+});
+
+test('auth: passwords are hashed with a salt, never stored; rules for passwords and usernames', async () => {
+  const D = fresh(); D.emp.push({ id: 'e1', name: 'Ram Kumar', role: 'Driver' }, { id: 'e2', name: 'Sita', role: 'Driver' });
+  assert.match(dm.passwordProblem('abc', 'x'), /at least 6/); assert.match(dm.passwordProblem('ram kumar', 'Ram Kumar'), /same as the username/); assert.match(dm.passwordProblem('aaaaaa', 'x'), /repeated/); assert.equal(dm.passwordProblem('s3cret!', 'x'), '');
+  const r = await dm.setPassword(D, 'e1', 'correct horse', { temp: true }); assert.ok(r.ok); const e = D.emp[0];
+  assert.ok(e.pwh && e.salt && !JSON.stringify(e).includes('correct horse'), 'only the hash is kept'); assert.equal(e.pwh.length, 64); assert.ok(e.mustChange);
+  await dm.setPassword(D, 'e2', 'correct horse'); assert.notEqual(D.emp[1].pwh, e.pwh, 'same password, different salt, different hash');
+  assert.match((await dm.setPassword(D, 'e1', 'abc')).error, /at least 6/); assert.ok(!dm.setUsername(D, 'e1', 'ram.k').error); assert.equal(dm.loginName(e), 'ram.k');
+  assert.match(dm.setUsername(D, 'e1', 'ab').error, /3 to 30/); assert.match(dm.setUsername(D, 'e1', 'ram<k>').error, /letters, numbers/); assert.match(dm.setUsername(D, 'e1', ' SITA ').error, /already used/);
+  assert.ok(dm.setUsername(D, 'e1', '').ok); assert.equal(dm.loginName(e), 'Ram Kumar', 'an empty username falls back to the name');
+  assert.ok(dm.clearPassword(D, 'e2').ok); assert.ok(!dm.hasCredential(D.emp[1]));
+});
+
+test('auth: sign-in checks, the same message for unknown name and wrong password, lock after 5 wrong tries, upgrade of old PINs', async () => {
+  const D = fresh(), locks = dm.memoryLocks(), t0 = 1_000_000;
+  D.emp.push({ id: 'sa', name: 'Owner', role: 'System Admin' }, { id: 'old', name: 'Old Timer', role: 'Driver', pin: '4321' }, { id: 'off', name: 'Gone', role: 'Driver', active: false });
+  await dm.setPassword(D, 'sa', 'owner-secret'); await dm.setPassword(D, 'off', 'gone-secret');
+  const go = (u, pw, now = t0) => dm.login(D, u, pw, { now, locks });
+  assert.match((await go('', '')).error, /Enter your username/);
+  const bad = await go('owner', 'nope'), ghost = await go('nobody', 'nope'); assert.equal(bad.error, ghost.error, 'no hint whether the username exists'); assert.equal(bad.triesLeft, 4);
+  const ok = await go(' OWNER ', 'owner-secret'); assert.equal(ok.user.id, 'sa', 'username is not case-sensitive'); assert.equal((await go('owner', 'Owner-secret')).error, bad.error, 'the password is');
+  assert.match((await go('gone', 'gone-secret')).error, /switched off/);
+  for (let i = 0; i < 4; i++) await go('Owner', 'wrong');
+  const locked = await go('Owner', 'wrong'); assert.ok(locked.locked); assert.match(locked.error, /Too many wrong tries/);
+  assert.ok((await go('Owner', 'owner-secret', t0 + 1000)).locked, 'even the right password waits while locked'); assert.equal((await go('Owner', 'owner-secret', t0 + dm.LOCK_MS + 1)).user.id, 'sa', 'works again after the lock');
+  assert.ok(!(await go('Owner', 'wrong', t0 + 2 * dm.LOCK_MS)).locked, 'the counter starts again');
+  const up = await go('old timer', '4321'); assert.ok(up.user && up.upgraded); assert.ok(D.emp[1].pwh && !D.emp[1].pin, 'a plain PIN is replaced by a hash'); assert.ok((await go('old timer', '4321')).user, 'and keeps working');
+  const ch = await dm.changeOwnPassword(D, 'sa', 'wrong', 'brand-new-1'); assert.match(ch.error, /current password/);
+  assert.match((await dm.changeOwnPassword(D, 'sa', 'owner-secret', 'owner-secret')).error, /different/); assert.ok((await dm.changeOwnPassword(D, 'sa', 'owner-secret', 'brand-new-1')).ok);
+  assert.equal((await go('owner', 'owner-secret', t0 + 9 * dm.LOCK_MS)).error, bad.error); assert.ok((await go('owner', 'brand-new-1', t0 + 9 * dm.LOCK_MS)).user);
+  assert.ok(dm.loginRequired(D), 'a System Admin with a hashed password turns the login on');
 });

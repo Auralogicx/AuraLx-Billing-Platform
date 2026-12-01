@@ -51,8 +51,8 @@ export function searchCustomers(D, q) {
 }
 
 /** Customers who owe more than ₹0.50, earliest due date first, with days until due. */
-export function outstanding(D, today = ld()) {
-  return D.cust.map(c => ({ c, b: bal(D, c) })).filter(x => x.b > 0.5)
+export function outstanding(D, today = ld(), only) {
+  return D.cust.filter(c => !only || only.has(c.id)).map(c => ({ c, b: bal(D, c) })).filter(x => x.b > 0.5)
     .sort((a, b) => (a.c.due || '9') < (b.c.due || '9') ? -1 : 1)
     .map(x => ({ ...x, days: daysUntil(x.c.due, today) }));
 }

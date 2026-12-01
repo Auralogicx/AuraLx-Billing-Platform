@@ -2,6 +2,7 @@
 import { Card, DataTable, Button, Grid, StatCard, Toolbar } from '@auralx/design-system';
 import { useStore } from '../data/store.js';
 import { useApp } from '../app/AppContext.js';
+import { useScoped } from '../app/useScoped.js';
 import { repRange, salesReport, salesCsv, outstanding, isAdj, bal, custName, cloneBill, fm, ld, sum } from '../domain/index.js';
 import { download, DueBadge } from '../components/common.jsx';
 
@@ -13,9 +14,9 @@ function Back({ children }) {
 }
 
 function Outstanding() {
-  const { D } = useStore();
+  const { D, ids } = useScoped();
   const { go, setFocusCustomer } = useApp();
-  const t = ld(), cs = outstanding(D, t), od = cs.filter(x => x.days !== null && x.days < 0);
+  const t = ld(), cs = outstanding(D, t, ids), od = cs.filter(x => x.days !== null && x.days < 0);
   const last = (l, id) => l.filter(x => x.cust == id).map(x => x.date).sort().pop() || '—';
   return <>
     <Back />
@@ -40,10 +41,10 @@ function Outstanding() {
 }
 
 export function Reports() {
-  const { D } = useStore();
+  const { D, view } = useScoped();
   const { route, L, setDraft, go } = useApp();
   if (route.sub == 'out') return <div className="app-section"><Outstanding /></div>;
-  const [f, e, title] = repRange(route.sub || 'today'), r = salesReport(D, f, e), T = r.totals;
+  const [f, e, title] = repRange(route.sub || 'today'), r = salesReport(view, f, e), T = r.totals;
   return (
     <div className="app-section">
       <Back><Button icon="download" onClick={() => download(`sales-${f}-to-${e}.csv`, salesCsv(D, f, e))}>{L('csv')}</Button></Back>

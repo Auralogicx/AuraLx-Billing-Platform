@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Card, SearchInput, Button, Field, Input, KeyValueTable, DataTable, EmptyState, Toolbar } from '@auralx/design-system';
 import { useStore } from '../data/store.js';
+import { useScoped } from '../app/useScoped.js';
 import { useApp } from '../app/AppContext.js';
 import { customerSummary, ledgerRows, searchCustomers, addCustomerPayment, ld, fm } from '../domain/index.js';
 import { printWith } from './common.jsx';
@@ -28,6 +29,7 @@ export function CustomerPicker({ onPick, placeholder = 'Search customer by name 
  */
 export function CustomerStatement() {
   const { D, commit } = useStore();
+  const { view } = useScoped();
   const { focusCustomer, setFocusCustomer, L, run } = useApp();
   const amt = useRef();
   const [q, setQ] = useState('');
@@ -42,7 +44,7 @@ export function CustomerStatement() {
   }, [focusCustomer]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const typed = q.trim() !== '';
-  const hits = typed ? searchCustomers(D, q) : [];
+  const hits = typed ? searchCustomers(view, q) : [];
   const c = typed ? (hits.find(h => h.id == picked) || hits[0]) : null;
   const type = v => { setQ(v); setPicked(''); };
 

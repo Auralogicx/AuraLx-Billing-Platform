@@ -1,7 +1,7 @@
 /* Employees, advances and payroll. Advances carry over month to month until they are recovered from salary. */
 import { uid, r2, nk, monthOf, ld } from './format.js';
 import { tripDate } from './transport.js';
-import { isLastSuperAdmin } from './access.js';
+import { isLastSuperAdmin, normRole } from './access.js';
 import { calcFormula } from './formulas.js';
 import { extrasFrom } from './forms.js';
 
@@ -42,6 +42,26 @@ export function advanceAccount(D, e, m) {
 export const tripBata = (D, e, m) => D.trip.filter(t => monthOf(tripDate(t)) == m && nk(t.driver) == nk(e.name)).reduce((a, t) => a + (+t.bata || 0), 0);
 export const netPay = (D, e, m) => calcFormula(D.cfg, 'payroll.net', { salary: +e.monthly || 0, recovered: advanceAccount(D, e, m).deduction });
 
+/**
+ * Month-by-month record for one employee, newest first: salary, advances taken, advance recovered from salary, net salary credited
+ * (and the date), and the advance still to recover. Starts at the first advance, salary payment or joining month, up to the current month.
+ */
+export function salaryHistory(D, e, now = new Date()) {
+  const cur = ld(now).slice(0, 7), months = [monthOf(e.doj), ...allAdvances(D, e).map(x => monthOf(x.d)), ...recoveries(D, e).map(a => a.month)].filter(Boolean);
+  const first = months.length ? months.reduce((a, b) => a < b ? a : b) : cur, list = [];
+  for (let [y, m] = first.split('-').map(Number); y + '-' + String(m).padStart(2, '0') <= cur; m == 12 ? (y++, m = 1) : m++) {
+    const k = y + '-' + String(m).padStart(2, '0'), a = advanceAccount(D, e, k);
+    list.push({ month: k, salary: +e.monthly || 0, opening: a.opening, taken: a.added, recovered: a.paid ? a.deduction : 0, planned: a.deduction, paid: a.paid, paidOn: a.record ? a.record.date : '', net: a.paid ? netPay(D, e, k) : null, closing: a.closing, current: k == cur });
+  }
+  return list.reverse();
+}
+
+/** Totals for the employee's own page: this month's advances, salary detail, and what has been credited so far. */
+export function myPaySummary(D, e, now = new Date()) {
+  const m = ld(now).slice(0, 7), a = advanceAccount(D, e, m), hist = salaryHistory(D, e, now);
+  return { month: m, account: a, advances: employeeAdvances(D, e, m), net: netPay(D, e, m), history: hist, credited: r2(hist.filter(h => h.paid).reduce((s, h) => s + h.net, 0)), totalAdvances: r2(allAdvances(D, e).reduce((s, x) => s + x.a, 0)), totalRecovered: r2(recoveries(D, e).reduce((s, x) => s + (+x.amt || 0), 0)) };
+}
+
 export function payroll(D, m) {
   const rows = D.emp.map(e => { const a = advanceAccount(D, e, m); return { e, ...a, advances: a.added, bata: tripBata(D, e, m), net: calcFormula(D.cfg, 'payroll.net', { salary: +e.monthly || 0, recovered: a.deduction }) }; });
   const sum = k => r2(rows.reduce((a, x) => a + x[k], 0));
@@ -75,18 +95,18 @@ export function undoSalary(D, empId, m) {
 export function addEmployee(D, f) {
   const name = String(f.name || '').trim();
   if (!name) return { error: 'Enter employee name' };
-  const e = { id: uid(), name, phone: f.phone || '', idt: f.idt || '', idn: f.idn || '', addr: f.addr || '', role: f.role || 'Driver', desig: f.desig || '', annual: +f.annual || 0, monthly: +f.monthly || 0, pin: f.pin || '' };
+  const e = { id: uid(), name, phone: f.phone || '', idt: f.idt || '', idn: f.idn || '', addr: f.addr || '', role: normRole(f.role) || 'Driver', doj: f.doj || '', desig: f.desig || '', annual: +f.annual || 0, monthly: +f.monthly || 0 };
   const x = extrasFrom(D.cfg, 'employee', f); if (x) e.x = x;
   D.emp.push(e);
-  return { ok: true, keys: ['emp'], message: 'Employee added' };
+  return { ok: true, id: e.id, keys: ['emp'], message: 'Employee added' };
 }
 
 /** Edit one field. Annual and monthly salary keep each other in step. The last Super Admin is protected. */
 export function updateEmployee(D, id, k, value, numeric) {
   const e = D.emp.find(e => e.id == id);
   if (!e) return { error: 'Employee not found' };
-  if (isLastSuperAdmin(D, e) && ((k == 'role' && value != 'Super Admin') || (k == 'pin' && !value))) return { error: 'Keep at least one Super Admin with a PIN' };
-  e[k] = numeric ? +value || 0 : value;
+  if (isLastSuperAdmin(D, e) && ((k == 'role' && normRole(value) != 'System Admin') || (k == 'pin' && !value))) return { error: 'Keep at least one System Admin who can sign in' };
+  e[k] = numeric ? +value || 0 : k == 'role' ? normRole(value) : value;
   if (k == 'annual') e.monthly = r2(e.annual / 12);
   if (k == 'monthly') e.annual = r2(e.monthly * 12);
   return { ok: true, keys: ['emp'] };
@@ -94,7 +114,7 @@ export function updateEmployee(D, id, k, value, numeric) {
 
 export function deleteEmployee(D, id) {
   const e = D.emp.find(x => x.id == id);
-  if (e && isLastSuperAdmin(D, e)) return { error: 'Keep at least one Super Admin' };
+  if (e && isLastSuperAdmin(D, e)) return { error: 'Keep at least one System Admin' };
   D.emp = D.emp.filter(x => x.id != id);
   return { ok: true, keys: ['emp'] };
 }
@@ -107,4 +127,4 @@ export function addAdvance(D, emp, { date, amt, note }) {
 }
 
 /** Find the employee for a login attempt. */
-export const checkPin = (D, id, pin) => { const e = D.emp.find(e => e.id == id); return e && e.pin && e.pin == pin ? e : null; };
+export const checkPin = (D, id, pin) => { const e = D.emp.find(e => e.id == id); return e && e.pin && e.pin == pin && e.active !== false ? e : null; };

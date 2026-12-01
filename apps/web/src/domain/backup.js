@@ -5,6 +5,7 @@
  */
 import { COLLECTIONS, mig } from './config.js';
 import { monthOf } from './format.js';
+import { normRole } from './access.js';
 
 export const emptyData = () => ({ cfg: null, cust: [], prod: [], bills: [], pay: [], inw: [], sup: [], spay: [], trip: [], emp: [], eadv: [], day: [], out: [] });
 
@@ -13,6 +14,7 @@ export function applySnapshot(D, o) {
   D.cfg = o.cfg;
   const migrated = mig(D.cfg);
   COLLECTIONS.slice(1).forEach(k => D[k] = o[k] || []);
+  D.emp.forEach(e => { e.role = normRole(e.role); });   // Super Admin / Admin / Sales Person → System Admin / Proprietary / Sales Representative
   D.bills = Object.keys(o).filter(k => k.startsWith('bills-')).flatMap(k => o[k]);
   return migrated;
 }

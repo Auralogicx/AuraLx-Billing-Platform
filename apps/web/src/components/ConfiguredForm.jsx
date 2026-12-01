@@ -14,7 +14,7 @@ export function FieldInput({ f, options, id, value, onChange, result }) {
   const label = f.label + (f.unit ? ` (${f.unit})` : '');
   const props = f.props || {};
   const placeholder = f.placeholder || props.placeholder;
-  const dflt = controlled ? {} : { defaultValue: f.custom ? (f.def ?? '') : f.type == 'date' ? ld() : undefined };
+  const dflt = controlled ? {} : { defaultValue: f.custom ? (f.def ?? '') : f.type == 'date' && !f.noDefault ? ld() : undefined };
   switch (f.type) {
     case 'formula':
       return <Field label={label} hint={f.hint}><output className="ds-input cfg-output" id={id} aria-live="polite">{fm(result)}</output></Field>;
